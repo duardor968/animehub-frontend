@@ -1,3 +1,5 @@
+import type { ReactElement } from "react";
+import { renderToReadableStream } from "react-dom/server.edge";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { loadAnime } from "@/lib/api/anime";
 import {
@@ -6,12 +8,20 @@ import {
   type AnimeResponse,
   type EpisodePageResponse,
 } from "@/lib/api/client";
+import { AnimeSkeleton } from "./anime-skeleton";
 import AnimePage, { generateMetadata } from "./page";
 
 vi.mock("@/lib/api/anime", () => ({ loadAnime: vi.fn() }));
 vi.mock("@/lib/api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api/client")>()),
   apiFetch: vi.fn(),
+}));
+const incoming = vi.hoisted(() => ({ headers: new Headers() }));
+vi.mock("next/headers", () => ({ headers: async () => incoming.headers }));
+vi.mock("@/components/anime/episode-browser", () => ({
+  EpisodeBrowser: ({ initial }: { initial: { number: number }[] }) =>
+    `Episodios: ${initial.map((episode) => episode.number).join(", ")}`,
+  MovieDownloadButton: () => null,
 }));
 vi.mock("next/navigation", () => ({
   notFound: () => {
@@ -20,6 +30,7 @@ vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
     throw new Error(`redirect:${url}`);
   },
+  useRouter: () => ({ refresh: () => {} }),
 }));
 
 const anime: AnimeResponse = {
@@ -61,49 +72,74 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(loadAnime).mockResolvedValue(anime);
   vi.mocked(apiFetch).mockResolvedValue(episodes);
+  incoming.headers = new Headers();
 });
+
+/** What Next's router sends when it leaves `from`. */
+const navigation = (from: string) =>
+  new Headers({
+    "sec-fetch-dest": "empty",
+    referer: `https://animehub.test${from}`,
+  });
+
+/** The page's first HTML, as a browser gets it before the rest streams in.
+ *  Rejects where Next would answer an error status. */
+async function firstHtml(page = props()) {
+  const stream = await renderToReadableStream(await AnimePage(page), {
+    onError: () => {},
+  });
+  const { value } = await stream.getReader().read();
+  return new TextDecoder().decode(value);
+}
+
+/** An airing series: newest first, from the API's last page. */
+function airing(lastPage: () => Promise<EpisodePageResponse>) {
+  vi.mocked(loadAnime).mockResolvedValue({
+    ...anime,
+    data: { ...anime.data, status: "AIRING" },
+  });
+  vi.mocked(apiFetch).mockImplementation((path) =>
+    path.endsWith("page=10") ? lastPage() : Promise.resolve(episodes),
+  );
+}
 
 describe("anime episode page metadata", () => {
   it.each([
-    [undefined, false, 1],
-    ["1", false, 1],
-    ["invalid", false, 1],
-    ["-3", false, 1],
-    ["4", true, 4],
-    [["4", "8"], true, 4],
-  ] as [string | string[] | undefined, boolean, number][])(
-    "canonicalizes page %s to the clean anime URL",
-    async (raw, isVariant, page) => {
+    [undefined, "", 1],
+    ["1", "", 1],
+    ["invalid", "", 1],
+    ["-3", "", 1],
+    ["4", "?page=4", 4],
+    [["4", "8"], "?page=4", 4],
+  ] as [string | string[] | undefined, string, number][])(
+    "canonicalizes page %s to the rendered page",
+    async (raw, suffix, page) => {
       const metadata = await generateMetadata(props(raw));
-      expect(metadata.alternates?.canonical).toBe("/anime/naruto-shippuuden");
-      expect(metadata.openGraph?.url).toBe("/anime/naruto-shippuuden");
-      expect(metadata.robots).toEqual(
-        isVariant ? { index: false, follow: true } : undefined,
+      expect(metadata.alternates?.canonical).toBe(
+        `/anime/naruto-shippuuden${suffix}`,
       );
+      expect(metadata.openGraph?.url).toBe(metadata.alternates?.canonical);
       expect(apiFetch).toHaveBeenCalledWith(
         `/anime/naruto-shippuuden/episodes?page=${page}`,
-        { next: { revalidate: 60 } },
       );
     },
   );
 
-  it("canonicalizes airing series and non-default order variants to the clean URL", async () => {
-    vi.mocked(loadAnime).mockResolvedValue({
-      ...anime,
-      data: { ...anime.data, status: "AIRING" },
-    });
-    const defaultMeta = await generateMetadata(props());
-    expect(defaultMeta.alternates?.canonical).toBe("/anime/naruto-shippuuden");
-    expect(defaultMeta.robots).toBeUndefined();
-
-    const orderedMeta = await generateMetadata(props(undefined, "primeros"));
-    expect(orderedMeta.alternates?.canonical).toBe("/anime/naruto-shippuuden");
-    expect(orderedMeta.robots).toEqual({ index: false, follow: true });
+  it("keeps the order out of the canonical, and every variant indexable", async () => {
+    for (const [page, suffix] of [
+      [undefined, ""],
+      ["4", "?page=4"],
+    ]) {
+      const metadata = await generateMetadata(props(page, "recientes"));
+      expect(metadata.alternates?.canonical).toBe(
+        `/anime/naruto-shippuuden${suffix}`,
+      );
+      expect(metadata.robots).toBeUndefined();
+    }
   });
 
   it("does not create a canonical for an unknown anime", async () => {
     vi.mocked(loadAnime).mockResolvedValue(null);
-    vi.mocked(apiFetch).mockRejectedValue(new ApiResponseError(404, "missing"));
     expect(await generateMetadata(props("4"))).toEqual({
       title: "Anime no encontrado",
     });
@@ -117,7 +153,6 @@ describe("anime episode page metadata", () => {
       );
       expect(apiFetch).toHaveBeenCalledWith(
         "/anime/naruto-shippuuden/episodes?page=1000",
-        { next: { revalidate: 60 } },
       );
     });
 
@@ -128,14 +163,62 @@ describe("anime episode page metadata", () => {
       );
     });
 
-    it("preserves missing episodes as 404 and propagates service failures", async () => {
+    it("preserves missing episodes as 404 and propagates the anime's failures", async () => {
       vi.mocked(apiFetch).mockRejectedValue(
         new ApiResponseError(404, "missing"),
       );
       await expect(render(props("4"))).rejects.toThrow("not-found");
       const unavailable = new ApiResponseError(503, "unavailable");
-      vi.mocked(apiFetch).mockRejectedValue(unavailable);
+      vi.mocked(loadAnime).mockRejectedValue(unavailable);
       await expect(render(props("4"))).rejects.toBe(unavailable);
     });
+  });
+});
+
+describe("anime episodes", () => {
+  it("starts an airing series at its newest episodes", async () => {
+    // 500 episodes: the newest 50 are the API's page 10.
+    airing(async () => ({
+      ...episodes,
+      data: [499, 500].map((number) => ({ id: `${number}`, number })),
+    }));
+    expect(await firstHtml()).toContain("Episodios: 500, 499");
+  });
+
+  it("fails the document, not just part of it, when its newest episodes fail", async () => {
+    airing(() => Promise.reject(new ApiResponseError(503, "unavailable")));
+    await expect(firstHtml()).rejects.toThrow("unavailable");
+  });
+
+  it("keeps the title and synopsis when only the episodes are unavailable", async () => {
+    vi.mocked(apiFetch).mockRejectedValue(
+      new ApiResponseError(503, "unavailable"),
+    );
+    expect((await generateMetadata(props())).title).toBe("Naruto Shippuuden");
+    // Next answers the document with an error status and the browser shows
+    // the page with the error inside its episodes.
+    await expect(firstHtml()).rejects.toThrow("unavailable");
+    // Within the site it streams: the page first, then its episodes' error.
+    incoming.headers = navigation("/catalogo");
+    const html = await firstHtml();
+    expect(html).toContain("An anime synopsis.");
+    expect(html).toContain("Cargando episodios");
+  });
+
+  it("shows the skeleton only when arriving from another page", async () => {
+    const skeleton = async (headers: Headers) => {
+      incoming.headers = headers;
+      const page = await AnimePage(props());
+      return (page.props as { fallback?: ReactElement }).fallback?.type;
+    };
+    expect(await skeleton(navigation("/"))).toBe(AnimeSkeleton);
+    expect(
+      await skeleton(navigation("/anime/naruto-shippuuden?page=2")),
+    ).toBeUndefined();
+    // A document: a reload, a link from outside, a crawler.
+    expect(
+      await skeleton(new Headers({ "sec-fetch-dest": "document" })),
+    ).toBeUndefined();
+    expect(await skeleton(new Headers())).toBeUndefined();
   });
 });

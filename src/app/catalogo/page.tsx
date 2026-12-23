@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 import { CatalogFilters } from "@/components/catalog/catalog-filters";
 import {
   catalogApiYearBounds,
@@ -24,9 +25,15 @@ import { Pagination } from "@/components/catalog/pagination";
 import { PosterGrid } from "@/components/poster-grid";
 import { MAIN_CONTENT_ID } from "@/lib/navigation";
 import { siteName, siteOpenGraph } from "@/lib/site";
+import { isArrivingAt } from "@/lib/soft-navigation";
+import { CatalogSkeleton } from "./catalog-skeleton";
+
+export const dynamic = "force-dynamic";
 
 const description =
   "Explora el catálogo por formato, estado, año, género o inicial.";
+
+type PageProps = { searchParams: Promise<PageSearchParams> };
 
 /** /catalogo?q=… is a search: send it (with its filters) to /buscar. */
 function searchRedirectTarget(incoming: URLSearchParams) {
@@ -39,9 +46,7 @@ function searchRedirectTarget(incoming: URLSearchParams) {
 
 export async function generateMetadata({
   searchParams,
-}: {
-  searchParams: Promise<PageSearchParams>;
-}): Promise<Metadata> {
+}: PageProps): Promise<Metadata> {
   const incoming = toSearchParams(await searchParams);
   if (searchRedirectTarget(incoming)) return { title: "Catálogo" };
   const { params, response, bounds, page } = await resolveCatalog(
@@ -80,11 +85,16 @@ export async function generateMetadata({
   };
 }
 
-export default async function CatalogPage({
-  searchParams,
-}: {
-  searchParams: Promise<PageSearchParams>;
-}) {
+export default async function CatalogPage(props: PageProps) {
+  if (!(await isArrivingAt("/catalogo"))) return CatalogContent(props);
+  return (
+    <Suspense fallback={<CatalogSkeleton />}>
+      <CatalogContent {...props} />
+    </Suspense>
+  );
+}
+
+async function CatalogContent({ searchParams }: PageProps) {
   const incoming = toSearchParams(await searchParams);
   const searchTarget = searchRedirectTarget(incoming);
   if (searchTarget) redirect(searchTarget);
