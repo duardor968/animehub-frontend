@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import { HomeView } from "@/components/home/home-view";
 import { fetchHome } from "@/lib/api/home";
 import { siteDescription, siteOpenGraph, siteTitle } from "@/lib/site";
@@ -18,9 +19,19 @@ export const metadata: Metadata = {
 
 // The home content is part of the first HTML response (no Suspense fallback
 // streamed ahead of it), so it shows without JavaScript and to link-preview
-// bots. fetchHome has a 3 s budget. Any failure (429 included) renders the
-// skeleton, never an error page: the browser then tries once on its own.
+// bots. Never bake an empty placeholder into ISR: during `next build` without
+// a reachable API, opt out of prerendering via connection(); at runtime,
+// rethrow so Next keeps the previous good snapshot (or answers 500 no-store).
 export default async function HomePage() {
-  const home = await fetchHome().catch(() => null);
+  let home;
+  try {
+    home = await fetchHome();
+  } catch (error) {
+    if (process.env.NEXT_PHASE === "phase-production-build") {
+      await connection();
+      return <HomeView initialHome={null} />;
+    }
+    throw error;
+  }
   return <HomeView initialHome={home} />;
 }

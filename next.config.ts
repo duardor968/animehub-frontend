@@ -3,12 +3,17 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
+  // Cap stale-while-revalidate on ISR pages (default is 1 year).
+  expireTime: 300,
   // Emit metadata inside <head> for every user agent (browsers, Googlebot,
   // Lighthouse), not only social crawlers.
   htmlLimitedBots: /.*/,
   agentRules: false,
   allowedDevOrigins: ["127.0.0.1"],
   images: { unoptimized: true },
+  experimental: {
+    optimizePackageImports: ["@heroui/react"],
+  },
   async headers() {
     const api =
       process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api/v1";
@@ -47,6 +52,18 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // Shared-cacheable HTML on 200; src/instrumentation.ts strips these
+        // headers to no-store on any 4xx/5xx or temporary redirect response.
+        source: "/",
+        headers: [
+          {
+            key: "Cache-Control",
+            value:
+              "public, max-age=0, s-maxage=60, stale-while-revalidate=240",
+          },
+        ],
+      },
+      {
         source: "/catalogo",
         headers: [
           {
@@ -62,7 +79,7 @@ const nextConfig: NextConfig = {
           {
             key: "Cache-Control",
             value:
-              "public, max-age=0, s-maxage=300, stale-while-revalidate=600",
+              "public, max-age=0, s-maxage=60, stale-while-revalidate=120",
           },
         ],
       },

@@ -25,8 +25,6 @@ import { PosterGrid } from "@/components/poster-grid";
 import { MAIN_CONTENT_ID } from "@/lib/navigation";
 import { siteName, siteOpenGraph } from "@/lib/site";
 
-export const revalidate = 120;
-
 const description =
   "Explora el catálogo por formato, estado, año, género o inicial.";
 

@@ -1,6 +1,6 @@
 import { apiFetch, isApiNotFoundError, type AnimeResponse } from "./client";
 
-export const ANIME_REVALIDATE_SECONDS = 300;
+export const ANIME_REVALIDATE_SECONDS = 60;
 
 type FetchAnime = (path: string) => Promise<AnimeResponse>;
 
