@@ -5,7 +5,6 @@ import { formatStatus } from "@/lib/format";
 import { AnimeImage } from "./anime-image";
 import { ButtonLink } from "./button-link";
 import { EmptyState } from "./empty-state";
-import { LinkProgress } from "./link-progress";
 import {
   MediaCard,
   MediaCardBody,
@@ -111,7 +110,6 @@ export function PosterGrid({
                 ) : null}
                 {showCategory && <MediaCardLabel>{category}</MediaCardLabel>}
               </MediaCardMedia>
-              <LinkProgress />
             </Link>
           </MediaCard>
         );

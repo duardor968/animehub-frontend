@@ -215,28 +215,24 @@ describe("CatalogFilters interactions", () => {
     expect(navigation.push).not.toHaveBeenCalled();
   });
 
-  it("labels the drawer's clear search button with a tooltip and leaves CloseTrigger without one", async () => {
-    render(filters());
-    const dialog = await openDrawer();
-    fireEvent.change(
-      within(dialog).getByRole("searchbox", { name: "Buscar género" }),
-      { target: { value: "acc" } },
-    );
-    const clearButton = within(dialog).getByRole("button", {
-      name: "Limpiar búsqueda",
-    });
+  it.each(["Cerrar", "Limpiar búsqueda"])(
+    "labels the drawer's %s button with the same tooltip",
+    async (name) => {
+      render(filters());
+      const dialog = await openDrawer();
+      fireEvent.change(
+        within(dialog).getByRole("searchbox", { name: "Buscar género" }),
+        { target: { value: "acc" } },
+      );
+      const button = within(dialog).getByRole("button", { name });
 
-    fireEvent.pointerMove(clearButton, { pointerType: "mouse" });
-    fireEvent.pointerEnter(clearButton, { pointerType: "mouse" });
+      fireEvent.pointerMove(button, { pointerType: "mouse" });
+      fireEvent.pointerEnter(button, { pointerType: "mouse" });
 
-    // The open tooltip describes its trigger.
-    await waitFor(() =>
-      expect(clearButton).toHaveAccessibleDescription("Limpiar búsqueda"),
-    );
-
-    const closeButton = within(dialog).getByRole("button", { name: "Cerrar" });
-    expect(closeButton).not.toHaveAccessibleDescription();
-  });
+      // The open tooltip describes its trigger.
+      await waitFor(() => expect(button).toHaveAccessibleDescription(name));
+    },
+  );
 
   it("starts the draft from the latest applied filters", async () => {
     const { rerender } = render(filters());

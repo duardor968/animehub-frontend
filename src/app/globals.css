@@ -825,38 +825,30 @@
     font-size: var(--text-sm);
   }
 
-  /* Every drawer: the close button centred on the h3 title's line, with a
-     >= 24px (36px desktop, 44px touch) hit target while keeping its glyph on
-     the content's edge (the dialog's 1.5rem padding). */
+  /* Every drawer: the close button centred on the h3 title's line, which
+     leaves room for it, and its glyph (inside 0.25rem of padding) on the
+     content's edge (the dialog's 1.5rem padding). Its 24px disc takes presses
+     44px across. */
   .drawer__close-trigger {
-    top: 1.25rem;
-    inset-inline-end: 0.875rem;
-    min-width: 2.25rem;
-    min-height: 2.25rem;
-  }
+    top: 1.625rem;
+    inset-inline-end: 1.25rem;
 
-  @media (pointer: coarse) {
-    .drawer__close-trigger {
-      top: 1rem;
-      inset-inline-end: 0.625rem;
-      min-width: 2.75rem;
-      min-height: 2.75rem;
+    &::after {
+      content: "";
+      position: absolute;
+      inset: -0.625rem;
     }
   }
 
-  /* Clear buttons and chip remove buttons: meet WCAG 2.5.8 (>= 24px target). */
-  .search-field__clear-button {
-    min-width: 1.75rem;
-    min-height: 1.75rem;
-  }
-
-  .tag__remove-button {
-    min-width: 1.5rem;
-    min-height: 1.5rem;
+  /* The search field's 20px clear button takes presses 28px across. */
+  .search-field__clear-button::after {
+    content: "";
+    position: absolute;
+    inset: -0.25rem;
   }
 
   .drawer__header {
-    padding-inline-end: 2.5rem;
+    padding-inline-end: 2rem;
   }
 
   .checkbox-visible:hover:not([data-selected="true"]):not(
@@ -957,24 +949,24 @@
       }
     }
 
-    /* A selected card: a lighter surface and a blue glow. */
-    .media-card:has(.episode-select-control input:checked) {
-      background-color: var(--surface-secondary);
-
-      &:not(:hover) {
-        box-shadow:
-          0 20px 25px -5px color-mix(in srgb, var(--accent) 15%, transparent),
-          0 8px 10px -6px color-mix(in srgb, var(--accent) 15%, transparent);
-      }
-
-      & .media-label {
-        background-color: var(--surface-secondary);
-      }
-    }
-
     .media-card:has(.episode-select-control [data-focus-visible="true"]) {
       outline: 2px solid var(--focus);
       outline-offset: 2px;
+    }
+  }
+
+  /* A selected card: a lighter surface and a blue glow. */
+  .media-card:has(.episode-select-control input:checked) {
+    background-color: var(--surface-secondary);
+
+    &:not(:hover) {
+      box-shadow:
+        0 20px 25px -5px color-mix(in srgb, var(--accent) 15%, transparent),
+        0 8px 10px -6px color-mix(in srgb, var(--accent) 15%, transparent);
+    }
+
+    & .media-label {
+      background-color: var(--surface-secondary);
     }
   }
 
@@ -1210,85 +1202,6 @@
     /* Keyboard focus is on the button underneath: shown here. */
     &.is-focus-visible {
       @apply status-focused;
-    }
-  }
-
-  /* Thin top progress indicator during slow client-side navigations
-     (useLinkStatus). Delayed 100ms so instant navigations never flash. */
-  .nav-progress-host {
-    position: fixed;
-    inset-inline: 0;
-    top: 0;
-    z-index: 70;
-    height: 2px;
-    pointer-events: none;
-    opacity: 0;
-    animation: nav-progress-fade-in 150ms ease 100ms forwards;
-  }
-
-  .nav-progress {
-    appearance: none;
-    border: 0 solid;
-    overflow: clip;
-    display: block;
-    width: 100%;
-    height: 100%;
-    background: color-mix(in srgb, var(--brand) 18%, transparent);
-    container-type: inline-size;
-    --progress-bar-fill: var(--brand);
-    --progress-bar-indeterminate-size: 35%;
-    --progress-bar-indeterminate-animation-duration: 1.2s;
-
-    @media (prefers-reduced-motion: reduce) {
-      --progress-bar-indeterminate-animation-duration: 10s;
-    }
-  }
-
-  .nav-progress:dir(rtl) {
-    --progress-bar-indeterminate-animation: nav-progress-indeterminate
-      var(--progress-bar-indeterminate-animation-duration) infinite linear
-      reverse;
-  }
-
-  .nav-progress:indeterminate {
-    --progress-bar-animation: var(
-      --progress-bar-indeterminate-animation,
-      nav-progress-indeterminate
-        var(--progress-bar-indeterminate-animation-duration) infinite linear
-    );
-  }
-
-  .nav-progress::-webkit-progress-bar {
-    background: transparent;
-  }
-
-  .nav-progress::-webkit-progress-value {
-    background: var(--progress-bar-fill);
-    animation: var(--progress-bar-animation, revert-rule);
-  }
-
-  .nav-progress::-moz-progress-bar {
-    background: var(--progress-bar-fill);
-    animation: var(--progress-bar-animation, revert-rule);
-  }
-
-  @keyframes nav-progress-fade-in {
-    to {
-      opacity: 1;
-    }
-  }
-
-  @keyframes nav-progress-indeterminate {
-    from,
-    to {
-      inline-size: var(--progress-bar-indeterminate-size);
-      margin-right: auto;
-    }
-    from {
-      translate: -100%;
-    }
-    to {
-      translate: 100cqi;
     }
   }
 }

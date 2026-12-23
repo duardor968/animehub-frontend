@@ -6,7 +6,6 @@ import { usePathname } from "next/navigation";
 import type { MouseEvent } from "react";
 import { DownloadSettingsButton } from "./downloads/download-settings-button";
 import { Brand } from "./brand";
-import { NavLinkContent } from "./link-progress";
 import { SearchBox } from "./search-box";
 import { isActiveLink, MAIN_CONTENT_ID, primaryLinks } from "@/lib/navigation";
 
@@ -62,7 +61,7 @@ export function AppHeader() {
                 }
                 className="relative grid h-11 place-items-center rounded-lg px-4 text-sm font-medium text-muted outline-none transition-colors hover:text-foreground focus-visible:status-focused aria-[current=page]:text-foreground aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-4 aria-[current=page]:after:-bottom-2.5 aria-[current=page]:after:h-0.5 aria-[current=page]:after:rounded-full aria-[current=page]:after:bg-brand"
               >
-                <NavLinkContent>{link.label}</NavLinkContent>
+                {link.label}
               </Link>
             ))}
           </nav>

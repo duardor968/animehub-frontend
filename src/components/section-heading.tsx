@@ -2,7 +2,6 @@ import { Typography } from "@heroui/react";
 import { linkVariants } from "@heroui/styles";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
-import { LinkProgress } from "./link-progress";
 
 const link = linkVariants();
 
@@ -28,7 +27,6 @@ export function SectionHeading({
         >
           {more.label}
           <ArrowRight aria-hidden="true" className={link.icon()} />
-          <LinkProgress />
         </Link>
       ) : null}
     </div>

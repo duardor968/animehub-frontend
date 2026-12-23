@@ -338,7 +338,10 @@ export function CatalogFilters({
       <Drawer.Backdrop isOpen={drawer.isOpen} onOpenChange={drawer.setOpen}>
         <Drawer.Content placement="left">
           <Drawer.Dialog aria-labelledby={headingId}>
-            <Drawer.CloseTrigger aria-label="Cerrar" />
+            <Tooltip delay={300}>
+              <Drawer.CloseTrigger aria-label="Cerrar" />
+              <Tooltip.Content>Cerrar</Tooltip.Content>
+            </Tooltip>
             <Drawer.Header>
               <Typography type="h3" id={headingId}>
                 Filtros

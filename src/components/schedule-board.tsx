@@ -9,7 +9,6 @@ import { formatEpisodeNumber } from "@/lib/format";
 import { AnimeImage } from "./anime-image";
 import { ButtonLink } from "./button-link";
 import { EmptyState } from "./empty-state";
-import { LinkProgress } from "./link-progress";
 import {
   MediaCard,
   MediaCardBody,
@@ -337,7 +336,6 @@ function ScheduleCard({
             EP <strong>{formatEpisodeNumber(number)}</strong>
           </MediaCardLabel>
         </MediaCardMedia>
-        <LinkProgress />
       </Link>
     </MediaCard>
   );
