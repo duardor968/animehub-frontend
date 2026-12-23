@@ -4,6 +4,7 @@ import { CalendarDays, House, Layers, Search } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { isActiveLink, siteLinks } from "@/lib/navigation";
+import { MobileNavPendingSlot } from "./link-progress";
 
 const icons = {
   "/": House,
@@ -32,10 +33,14 @@ export function MobileNav() {
             aria-current={active ? "page" : undefined}
             className="flex min-w-0 flex-col items-center justify-center gap-1 rounded-[1.125rem] text-xs font-semibold text-muted outline-none transition-colors hover:text-foreground focus-visible:status-focused aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground"
           >
-            <Icon
-              aria-hidden="true"
-              size={20}
-              strokeWidth={active ? 2.3 : 1.7}
+            <MobileNavPendingSlot
+              icon={
+                <Icon
+                  aria-hidden="true"
+                  size={20}
+                  strokeWidth={active ? 2.3 : 1.7}
+                />
+              }
             />
             {label}
           </Link>

@@ -4,6 +4,7 @@ import { formatEpisodeNumber, formatRelativeTime } from "@/lib/format";
 import { AnimeImage } from "../anime-image";
 import { episodeAnchor, isRunning } from "../anime/anime-detail";
 import { EpisodeDownloadButton } from "../downloads/episode-download-button";
+import { LinkProgress } from "../link-progress";
 import {
   MediaCard,
   MediaCardBody,
@@ -93,6 +94,7 @@ export function RecentEpisodes({ episodes }: { episodes: RecentEpisode[] }) {
                   EP <strong>{number}</strong>
                 </MediaCardLabel>
               </MediaCardMedia>
+              <LinkProgress />
             </Link>
             {/* Outside the link: no control nested in another. */}
             <div className="media-card__action">

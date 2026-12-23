@@ -2,6 +2,7 @@ import Image, { type StaticImageData } from "next/image";
 import Link from "next/link";
 import lockup1x from "@/assets/brand/animehub-lockup-148.webp";
 import lockup2x from "@/assets/brand/animehub-lockup-296.webp";
+import { LinkProgress } from "./link-progress";
 
 // Static imports get content-hashed URLs under /_next/static/media, which
 // Next serves with an immutable one-year cache.
@@ -42,6 +43,7 @@ export function Brand() {
       aria-label="AnimeHub, inicio"
     >
       <BrandLockup />
+      <LinkProgress />
     </Link>
   );
 }

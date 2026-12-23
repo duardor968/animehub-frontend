@@ -1212,4 +1212,83 @@
       @apply status-focused;
     }
   }
+
+  /* Thin top progress indicator during slow client-side navigations
+     (useLinkStatus). Delayed 100ms so instant navigations never flash. */
+  .nav-progress-host {
+    position: fixed;
+    inset-inline: 0;
+    top: 0;
+    z-index: 70;
+    height: 2px;
+    pointer-events: none;
+    opacity: 0;
+    animation: nav-progress-fade-in 150ms ease 100ms forwards;
+  }
+
+  .nav-progress {
+    appearance: none;
+    border: 0 solid;
+    overflow: clip;
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: color-mix(in srgb, var(--brand) 18%, transparent);
+    container-type: inline-size;
+    --progress-bar-fill: var(--brand);
+    --progress-bar-indeterminate-size: 35%;
+    --progress-bar-indeterminate-animation-duration: 1.2s;
+
+    @media (prefers-reduced-motion: reduce) {
+      --progress-bar-indeterminate-animation-duration: 10s;
+    }
+  }
+
+  .nav-progress:dir(rtl) {
+    --progress-bar-indeterminate-animation: nav-progress-indeterminate
+      var(--progress-bar-indeterminate-animation-duration) infinite linear
+      reverse;
+  }
+
+  .nav-progress:indeterminate {
+    --progress-bar-animation: var(
+      --progress-bar-indeterminate-animation,
+      nav-progress-indeterminate
+        var(--progress-bar-indeterminate-animation-duration) infinite linear
+    );
+  }
+
+  .nav-progress::-webkit-progress-bar {
+    background: transparent;
+  }
+
+  .nav-progress::-webkit-progress-value {
+    background: var(--progress-bar-fill);
+    animation: var(--progress-bar-animation, revert-rule);
+  }
+
+  .nav-progress::-moz-progress-bar {
+    background: var(--progress-bar-fill);
+    animation: var(--progress-bar-animation, revert-rule);
+  }
+
+  @keyframes nav-progress-fade-in {
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes nav-progress-indeterminate {
+    from,
+    to {
+      inline-size: var(--progress-bar-indeterminate-size);
+      margin-right: auto;
+    }
+    from {
+      translate: -100%;
+    }
+    to {
+      translate: 100cqi;
+    }
+  }
 }

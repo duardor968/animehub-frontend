@@ -82,7 +82,7 @@ describe("anime episode page metadata", () => {
       );
       expect(apiFetch).toHaveBeenCalledWith(
         `/anime/naruto-shippuuden/episodes?page=${page}`,
-        { next: { revalidate: 120 } },
+        { next: { revalidate: 60 } },
       );
     },
   );
@@ -117,7 +117,7 @@ describe("anime episode page metadata", () => {
       );
       expect(apiFetch).toHaveBeenCalledWith(
         "/anime/naruto-shippuuden/episodes?page=1000",
-        { next: { revalidate: 120 } },
+        { next: { revalidate: 60 } },
       );
     });
 

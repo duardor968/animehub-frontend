@@ -13,6 +13,7 @@ import { notFound, redirect } from "next/navigation";
 import { cache, Suspense } from "react";
 import { AnimeImage } from "@/components/anime-image";
 import { ButtonLink } from "@/components/button-link";
+import { LinkProgress } from "@/components/link-progress";
 import { pageMainClass } from "@/components/page-header";
 import { PosterGridSkeleton } from "@/components/poster-grid";
 import {
@@ -50,8 +51,7 @@ import { formatStatus, plural } from "@/lib/format";
 import { MAIN_CONTENT_ID } from "@/lib/navigation";
 import { siteOpenGraph, siteUrl } from "@/lib/site";
 
-export const revalidate = 300;
-const EPISODES_REVALIDATE_SECONDS = 120;
+const EPISODES_REVALIDATE_SECONDS = 60;
 
 type AnimeDetail = AnimeResponse["data"];
 type Relation = AnimeDetail["relations"][number];
@@ -511,6 +511,7 @@ function RelatedCard({
           )}
           {label && <MediaCardLabel>{label}</MediaCardLabel>}
         </MediaCardMedia>
+        <LinkProgress />
       </Link>
     </MediaCard>
   );
