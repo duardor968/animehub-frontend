@@ -5,6 +5,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { PosterGrid, PosterGridSkeleton } from "@/components/poster-grid";
 import { RetryButton } from "@/components/retry-button";
+import { SectionBoundary } from "@/components/section-boundary";
 import { SectionHeading } from "@/components/section-heading";
 import { StatusPage } from "@/components/status-page";
 import {
@@ -241,6 +242,16 @@ export function HomeView({
         }
       />
     </main>
+  );
+}
+
+/** The server had no home to give (the API is down): the browser asks for it
+ *  and, if it can't either, says why with a retry. */
+export function HomeBoundary({ children }: { children: ReactNode }) {
+  return (
+    <SectionBoundary fallback={() => <HomeView initialHome={null} />}>
+      {children}
+    </SectionBoundary>
   );
 }
 
