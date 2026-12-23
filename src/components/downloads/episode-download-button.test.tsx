@@ -47,7 +47,7 @@ describe("EpisodeDownloadButton", () => {
     });
   });
 
-  it("offers the copy menu with several servers", async () => {
+  it("offers the copy menu with several servers and renders a fixed-size fallback until loaded", async () => {
     downloads.preferences.providers = ["MEGA", "PIXELDRAIN"];
     renderButton();
     expect(

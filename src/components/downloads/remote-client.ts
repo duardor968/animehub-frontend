@@ -7,23 +7,18 @@ import {
 } from "@/lib/api/client";
 import { formatEpisodeNumber, formatNumber } from "@/lib/format";
 import type { DownloadRequest } from "./download-types";
+import { hasRemoteSession, REMOTE_SESSION_KEY } from "./remote-session";
 
+export { hasRemoteSession };
 export type RemoteDevice = components["schemas"]["RemoteDeviceDto"];
 export type RemoteRequest = components["schemas"]["RemoteRequestDto"];
 export type RemoteRequestInput =
   components["schemas"]["CreateRemoteRequestDto"];
-const sessionKey = "animehub.remote.session.v1";
+const sessionKey = REMOTE_SESSION_KEY;
 let sessionCreation: Promise<string> | null = null;
 
 function token() {
   return localStorage.getItem(sessionKey);
-}
-export function hasRemoteSession() {
-  try {
-    return Boolean(token());
-  } catch {
-    return false;
-  }
 }
 async function session(): Promise<string> {
   const existing = token();

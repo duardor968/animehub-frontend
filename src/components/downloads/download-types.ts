@@ -52,6 +52,12 @@ export type DownloadActivityStatus =
   | "error"
   | "cancelled";
 
+export const activeStatuses: ReadonlySet<DownloadActivityStatus> = new Set([
+  "resolving",
+  "processing",
+  "sending",
+]);
+
 export interface DownloadRequest {
   slug: string;
   title: string;

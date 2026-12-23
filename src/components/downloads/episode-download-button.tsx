@@ -2,17 +2,15 @@
 
 import { Button, Spinner } from "@heroui/react";
 import { Copy, Download } from "lucide-react";
-import dynamic from "next/dynamic";
 import { formatEpisodeNumber } from "@/lib/format";
-import { activeStatuses } from "./download-activity";
+import { activeStatuses } from "./download-types";
 import { useDownloads } from "./download-provider";
+import { LazyOverlayBoundary, RetryableLazy } from "./lazy-overlay-boundary";
 
 // The radial copy menu (and its react-aria hooks and provider marks) loads
 // only when the viewer uses COPY with multiple providers.
-const EpisodeCopyMenu = dynamic(
-  () => import("./episode-copy-menu").then((module) => module.EpisodeCopyMenu),
-  { ssr: false },
-);
+const loadEpisodeCopyMenu = () =>
+  import("./episode-copy-menu").then((module) => module.EpisodeCopyMenu);
 
 /** An episode's own download button: a copy menu when links go to the
  *  clipboard from several servers, otherwise a download to the chosen
@@ -46,17 +44,6 @@ export function EpisodeDownloadButton({
   const portable = deviceProfile === "portable";
   const copying = destination === "COPY";
   const several = lastNumber !== undefined && lastNumber !== episodeNumber;
-  if (copying && preferences.providers.length > 1 && !several)
-    return (
-      <EpisodeCopyMenu
-        slug={slug}
-        title={title}
-        episodeNumber={episodeNumber}
-        withSeries={withSeries}
-        className={className}
-        portable={portable}
-      />
-    );
 
   const [from, to] = several
     ? [Math.min(episodeNumber, lastNumber), Math.max(episodeNumber, lastNumber)]
@@ -74,7 +61,7 @@ export function EpisodeDownloadButton({
   const label = `${copying ? "Copiar enlaces" : "Descargar"} ${episodes}${withSeries ? ` de ${title}` : ""}`;
   const hint = copying ? "Copiar enlaces" : "Descargar";
 
-  return (
+  const plainButton = (
     <Button
       isIconOnly
       aria-label={label}
@@ -112,4 +99,25 @@ export function EpisodeDownloadButton({
       )}
     </Button>
   );
+
+  if (copying && preferences.providers.length > 1 && !several)
+    return (
+      <LazyOverlayBoundary fallback={plainButton}>
+        <RetryableLazy
+          load={loadEpisodeCopyMenu}
+          attempt={0}
+          fallback={plainButton}
+          componentProps={{
+            slug,
+            title,
+            episodeNumber,
+            withSeries,
+            className,
+            portable,
+          }}
+        />
+      </LazyOverlayBoundary>
+    );
+
+  return plainButton;
 }

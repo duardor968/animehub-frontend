@@ -40,14 +40,14 @@ import {
   MediaCardMedia,
 } from "../media-card";
 import { Pagination } from "../pagination";
-import { activeStatuses } from "../downloads/download-activity";
-import { remoteEpisodeNumbers } from "../downloads/remote-client";
 import { MAX_JOB_EPISODES, useDownloads } from "../downloads/download-provider";
 import { EpisodeDownloadButton } from "../downloads/episode-download-button";
 import { describeApiError } from "../downloads/download-errors";
-import type {
-  DownloadActivityStatus,
-  DownloadRequest,
+import { LazyOverlayBoundary } from "../downloads/lazy-overlay-boundary";
+import {
+  activeStatuses,
+  type DownloadActivityStatus,
+  type DownloadRequest,
 } from "../downloads/download-types";
 
 const SelectionBar = dynamic(
@@ -411,6 +411,7 @@ export function EpisodeBrowser({
         { length: totalRecords },
         (_, index) => firstNumber + index,
       );
+    const { remoteEpisodeNumbers } = await import("../downloads/remote-client");
     return remoteEpisodeNumbers({ slug, title, all: true });
   }
 
@@ -597,21 +598,23 @@ export function EpisodeBrowser({
       {barCount > 0 &&
         dockSlot &&
         createPortal(
-          <SelectionBar
-            count={barCount}
-            copying={copying}
-            exiting={selected.length === 0}
-            onExited={() => setBarCount(0)}
-            busy={isBusy(getRequestStatus(selectionRequest))}
-            onDownload={downloadSelection}
-            onClear={() => {
-              setSelected([]);
-              // The bar turns inert as it leaves: keep the focus on the list.
-              toolbarRef.current
-                ?.querySelector<HTMLInputElement>('input[type="checkbox"]')
-                ?.focus({ preventScroll: true });
-            }}
-          />,
+          <LazyOverlayBoundary>
+            <SelectionBar
+              count={barCount}
+              copying={copying}
+              exiting={selected.length === 0}
+              onExited={() => setBarCount(0)}
+              busy={isBusy(getRequestStatus(selectionRequest))}
+              onDownload={downloadSelection}
+              onClear={() => {
+                setSelected([]);
+                // The bar turns inert as it leaves: keep the focus on the list.
+                toolbarRef.current
+                  ?.querySelector<HTMLInputElement>('input[type="checkbox"]')
+                  ?.focus({ preventScroll: true });
+              }}
+            />
+          </LazyOverlayBoundary>,
           dockSlot,
         )}
     </section>

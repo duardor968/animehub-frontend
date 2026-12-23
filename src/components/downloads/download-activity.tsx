@@ -21,6 +21,7 @@ import {
 } from "./download-copy";
 import type { FriendlyError } from "./download-errors";
 import {
+  activeStatuses,
   copyOnlyProviders,
   providerLabels,
   type AudioPreference,
@@ -29,6 +30,8 @@ import {
   type DownloadProviderId,
   type DownloadRequest,
 } from "./download-types";
+
+export { activeStatuses };
 
 export interface ResolvedEpisode extends ResolvedEpisodeLike {
   audio: AudioPreference;
@@ -117,12 +120,6 @@ export interface ActivityView {
     isPending?: boolean;
   }>;
 }
-
-export const activeStatuses = new Set<DownloadActivityStatus>([
-  "resolving",
-  "processing",
-  "sending",
-]);
 
 /** Statuses that still need the user (or a running job) to finish. */
 export const unfinishedStatuses = new Set<DownloadActivityStatus>([

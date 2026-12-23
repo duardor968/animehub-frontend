@@ -55,7 +55,6 @@ import {
   type CatalogNavigation,
 } from "./catalog-navigation";
 import { EmptyState } from "../empty-state";
-import { getDeviceProfile } from "../downloads/device-profile";
 
 type Category = components["schemas"]["CategoryDto"];
 
@@ -339,10 +338,7 @@ export function CatalogFilters({
       <Drawer.Backdrop isOpen={drawer.isOpen} onOpenChange={drawer.setOpen}>
         <Drawer.Content placement="left">
           <Drawer.Dialog aria-labelledby={headingId}>
-            <Tooltip delay={300} isDisabled={getDeviceProfile() === "portable"}>
-              <Drawer.CloseTrigger aria-label="Cerrar" />
-              <Tooltip.Content>Cerrar</Tooltip.Content>
-            </Tooltip>
+            <Drawer.CloseTrigger aria-label="Cerrar" />
             <Drawer.Header>
               <Typography type="h3" id={headingId}>
                 Filtros
