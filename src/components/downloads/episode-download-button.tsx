@@ -1,16 +1,23 @@
 "use client";
 
-import { Button, Spinner, Tooltip } from "@heroui/react";
+import { Button, Spinner } from "@heroui/react";
 import { Copy, Download } from "lucide-react";
+import dynamic from "next/dynamic";
 import { formatEpisodeNumber } from "@/lib/format";
 import { activeStatuses } from "./download-activity";
 import { useDownloads } from "./download-provider";
-import { EpisodeCopyMenu } from "./episode-copy-menu";
+
+// The radial copy menu (and its react-aria hooks and provider marks) loads
+// only when the viewer uses COPY with multiple providers.
+const EpisodeCopyMenu = dynamic(
+  () => import("./episode-copy-menu").then((module) => module.EpisodeCopyMenu),
+  { ssr: false },
+);
 
 /** An episode's own download button: a copy menu when links go to the
  *  clipboard from several servers, otherwise a download to the chosen
  *  destination (a plain copy with one server, which the menu would only
- *  repeat). The tooltip says the action; the accessible name adds the
+ *  repeat). The shared tooltip says the action; the accessible name adds the
  *  episode and, among several series (`withSeries`), the anime. */
 export function EpisodeDownloadButton({
   slug,
@@ -34,6 +41,7 @@ export function EpisodeDownloadButton({
     preferences,
     getRequestStatus,
     openDownload,
+    actionTooltip,
   } = useDownloads();
   const portable = deviceProfile === "portable";
   const copying = destination === "COPY";
@@ -64,14 +72,32 @@ export function EpisodeDownloadButton({
     ? `${copying ? "de los" : "los"} episodios ${formatEpisodeNumber(from)}–${formatEpisodeNumber(to)}`
     : `${copying ? "del" : "el"} episodio ${formatEpisodeNumber(episodeNumber)}`;
   const label = `${copying ? "Copiar enlaces" : "Descargar"} ${episodes}${withSeries ? ` de ${title}` : ""}`;
-  const button = (
+  const hint = copying ? "Copiar enlaces" : "Descargar";
+
+  return (
     <Button
       isIconOnly
       aria-label={label}
       isPending={pending}
-      // Visible while pending where it otherwise shows only on hover.
-      className={`${className} episode-action ${pending ? "!scale-100 !opacity-100" : ""}`}
-      onPress={() => openDownload(request)}
+      className={`${className} episode-action`}
+      onPress={() => {
+        actionTooltip?.hide();
+        openDownload(request);
+      }}
+      onHoverStart={(event) => {
+        if (!portable && event.target instanceof HTMLElement)
+          actionTooltip?.show(event.target, hint);
+      }}
+      onHoverEnd={() => actionTooltip?.hide()}
+      onFocus={(event) => {
+        if (
+          !portable &&
+          event.currentTarget instanceof HTMLElement &&
+          event.currentTarget.matches(":focus-visible")
+        )
+          actionTooltip?.show(event.currentTarget, hint);
+      }}
+      onBlur={() => actionTooltip?.hide()}
     >
       {pending ? (
         <Spinner
@@ -85,14 +111,5 @@ export function EpisodeDownloadButton({
         <Download aria-hidden="true" />
       )}
     </Button>
-  );
-  if (portable) return button;
-  return (
-    <Tooltip delay={300}>
-      {button}
-      <Tooltip.Content>
-        {copying ? "Copiar enlaces" : "Descargar"}
-      </Tooltip.Content>
-    </Tooltip>
   );
 }

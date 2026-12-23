@@ -214,13 +214,13 @@ describe("EpisodeBrowser", () => {
     expect(screen.getByText("Episodio 24,5")).toBeInTheDocument();
   });
 
-  it("selects episodes and clears the selection once delivered", () => {
+  it("selects episodes and clears the selection once delivered", async () => {
     const view = renderBrowser();
     fireEvent.click(screen.getByRole("checkbox", { name: "Episodio 2" }));
 
     expect(screen.getByRole("checkbox", { name: "Episodio 2" })).toBeChecked();
     // The count is shown once (in the selection bar) and announced politely.
-    expect(screen.getByText("seleccionado")).toBeVisible();
+    expect(await screen.findByText("seleccionado")).toBeVisible();
     expect(screen.getByText("1 episodio seleccionado")).toHaveAttribute(
       "aria-live",
       "polite",
@@ -245,10 +245,12 @@ describe("EpisodeBrowser", () => {
     expect(bar).toHaveTextContent("1 seleccionado");
   });
 
-  it("returns the focus to the list when the selection is cleared", () => {
+  it("returns the focus to the list when the selection is cleared", async () => {
     renderBrowser();
     fireEvent.click(screen.getByRole("checkbox", { name: "Episodio 2" }));
-    fireEvent.click(screen.getByRole("button", { name: "Deseleccionar" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Deseleccionar" }),
+    );
 
     expect(
       screen.getByRole("checkbox", { name: "Episodio 2" }),
@@ -277,7 +279,7 @@ describe("EpisodeBrowser", () => {
     expect(
       screen.getByRole("checkbox", { name: "Seleccionar todos" }),
     ).toBePartiallyChecked();
-    fireEvent.click(screen.getByRole("button", { name: "Descargar" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Descargar" }));
 
     const request = downloads.openDownload.mock.calls[0][0] as DownloadRequest;
     expect(request.episodeNumbers).toHaveLength(118);
@@ -290,15 +292,15 @@ describe("EpisodeBrowser", () => {
     ).toBeVisible();
   });
 
-  it("selects from the card's corner as well as from the row", () => {
+  it("renders one shared checkbox per episode for both row and corner selection", () => {
     renderBrowser();
-    const corner = screen.getByRole("checkbox", {
-      name: "Seleccionar episodio 2",
-    });
-    fireEvent.click(corner);
-    expect(corner).toBeChecked();
-    expect(screen.getByRole("checkbox", { name: "Episodio 2" })).toBeChecked();
-    expect(document.getElementById("episodio-2")).toContainElement(corner);
+    const checkboxes = screen.getAllByRole("checkbox", { name: "Episodio 2" });
+    expect(checkboxes).toHaveLength(1);
+    fireEvent.click(checkboxes[0]);
+    expect(checkboxes[0]).toBeChecked();
+    expect(document.getElementById("episodio-2")).toContainElement(
+      checkboxes[0],
+    );
   });
 
   it("starts the range on the page shown and follows it", async () => {
@@ -415,7 +417,7 @@ describe("EpisodeBrowser", () => {
     });
   });
 
-  it("says Copiar where the links go to the clipboard", () => {
+  it("says Copiar where the links go to the clipboard", async () => {
     downloads.destination = "COPY";
     renderBrowser({
       initial: pageOf(1, 3),
@@ -425,7 +427,7 @@ describe("EpisodeBrowser", () => {
     expect(screen.getByRole("button", { name: "Copiar todo" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Copiar rango" })).toBeVisible();
     fireEvent.click(screen.getByRole("checkbox", { name: "Episodio 2" }));
-    expect(screen.getByRole("button", { name: "Copiar" })).toBeVisible();
+    expect(await screen.findByRole("button", { name: "Copiar" })).toBeVisible();
   });
 
   it("leaves the confirmation of a long series to the downloads", () => {
@@ -475,7 +477,7 @@ describe("EpisodeBrowser", () => {
     fireEvent.click(within(alert).getByRole("button", { name: "Reintentar" }));
 
     await waitFor(() => expect(window.location.search).toBe("?page=2"));
-    expect(metadata()).toEqual(Array(2).fill(`${siteUrl}/anime/otome?page=2`));
+    expect(metadata()).toEqual(Array(2).fill(`${siteUrl}/anime/otome`));
     expect(document.querySelectorAll('link[rel="canonical"]')).toHaveLength(1);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(
@@ -522,7 +524,7 @@ describe("EpisodeBrowser", () => {
       {},
       true,
     );
-    expect(metadata()).toEqual(Array(2).fill(`${siteUrl}/anime/otome?page=2`));
+    expect(metadata()).toEqual(Array(2).fill(`${siteUrl}/anime/otome`));
   });
 
   it("keeps the pressed pager control focused while its page loads", () => {
@@ -545,6 +547,42 @@ describe("EpisodeBrowser", () => {
       "aria-busy",
       "true",
     );
+  });
+
+  it("scrolls the toolbar back into view when it sits behind the sticky header", async () => {
+    renderBrowser({
+      initial: pageOf(1, 2),
+      totalRecords: 120,
+      lastNumber: 120,
+    });
+    const pager = screen.getByRole("navigation", {
+      name: "Páginas de episodios",
+    });
+    const toolbar = pager.parentElement as HTMLElement;
+    toolbar.style.scrollMarginTop = "80px";
+    vi.spyOn(toolbar, "getBoundingClientRect").mockReturnValue({
+      top: 20,
+      bottom: 60,
+      left: 0,
+      right: 600,
+      width: 600,
+      height: 40,
+      x: 0,
+      y: 20,
+      toJSON: () => ({}),
+    });
+    const scrollIntoView = vi.fn();
+    toolbar.scrollIntoView = scrollIntoView;
+
+    vi.mocked(apiFetch).mockResolvedValueOnce({
+      data: pageOf(51, 2),
+      meta: { page: 2, perPage: 50, totalPages: 3, totalRecords: 120 },
+    });
+    fireEvent.click(
+      within(pager).getByRole("link", { name: "Página siguiente" }),
+    );
+
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
   });
 
   it("explains an anime without episodes yet", () => {

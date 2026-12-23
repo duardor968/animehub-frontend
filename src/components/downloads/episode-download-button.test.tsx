@@ -47,11 +47,11 @@ describe("EpisodeDownloadButton", () => {
     });
   });
 
-  it("offers the copy menu with several servers", () => {
+  it("offers the copy menu with several servers", async () => {
     downloads.preferences.providers = ["MEGA", "PIXELDRAIN"];
     renderButton();
     expect(
-      screen.getByRole("button", { name: "Menú de copia" }),
+      await screen.findByRole("button", { name: "Menú de copia" }),
     ).toBeInTheDocument();
   });
 });

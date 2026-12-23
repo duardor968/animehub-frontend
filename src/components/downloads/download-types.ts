@@ -9,6 +9,16 @@ export type DownloadProviderId =
 /** Desktop receives episode metadata; the other destinations receive resolved links. */
 export type DownloadDestination = "CNL" | "MYJD" | "COPY" | "DESKTOP";
 
+/** Destination choices shown in preferences and the selection bar's menu. */
+export const destinationOptions: Array<{
+  id: DownloadDestination;
+  label: string;
+}> = [
+  { id: "CNL", label: "Click'n'Load" },
+  { id: "MYJD", label: "MyJDownloader" },
+  { id: "COPY", label: "Copiar enlaces" },
+];
+
 /** Every provider, in the order the UI lists them. */
 export const providerLabels: Record<DownloadProviderId, string> = {
   MEGA: "MEGA",

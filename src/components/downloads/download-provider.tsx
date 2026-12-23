@@ -1,12 +1,6 @@
 "use client";
 
-import {
-  AlertDialog,
-  Button,
-  ProgressCircle,
-  toast,
-  useOverlayState,
-} from "@heroui/react";
+import { Button, toast, useOverlayState } from "@heroui/react";
 import { Download } from "lucide-react";
 import dynamic from "next/dynamic";
 import {
@@ -80,8 +74,7 @@ import {
 import type { MyJdDevice } from "./download-panels";
 import { useRemoteDownloads } from "./use-remote-downloads";
 import { hasRemoteSession } from "./remote-client";
-import { RemoteDownloadDrawer, RemotePendingButton } from "./remote-panels";
-import { DesktopPromoModal } from "./desktop-promo";
+import { RemotePendingButton } from "./remote-pending-button";
 import { hasSeenDesktopPromo, markDesktopPromoSeen } from "./desktop-release";
 import type {
   AudioPreference,
@@ -92,8 +85,9 @@ import type {
   DownloadRequest,
 } from "./download-types";
 
-// The drawer (preferences, MyJDownloader devices, links) and its form
-// components load on demand: most page views never open it.
+// The drawers, promo modal and confirmation dialog (and the HeroUI overlay
+// primitives they pull: Drawer, AlertDialog, Select, RadioGroup, Dropdown,
+// Card) load on demand on first use, staying out of every route's initial JS.
 const loadDownloadDrawer = () => import("./download-drawer");
 /** Starts fetching the drawer's code ahead of a likely open (hover/focus). */
 export function preloadDownloadDrawer() {
@@ -101,6 +95,26 @@ export function preloadDownloadDrawer() {
 }
 const DownloadDrawer = dynamic(
   () => loadDownloadDrawer().then((module) => module.DownloadDrawer),
+  { ssr: false },
+);
+const RemoteDownloadDrawer = dynamic(
+  () => import("./remote-panels").then((module) => module.RemoteDownloadDrawer),
+  { ssr: false },
+);
+const DesktopPromoModal = dynamic(
+  () => import("./desktop-promo").then((module) => module.DesktopPromoModal),
+  { ssr: false },
+);
+const DownloadConfirmDialog = dynamic(
+  () =>
+    import("./download-confirm-dialog").then(
+      (module) => module.DownloadConfirmDialog,
+    ),
+  { ssr: false },
+);
+const DownloadDockProgress = dynamic(
+  () =>
+    import("./download-progress").then((module) => module.DownloadDockProgress),
   { ssr: false },
 );
 
@@ -226,6 +240,13 @@ interface DownloadContextValue {
     request: DownloadRequest,
   ) => DownloadActivityStatus | undefined;
   openSettings: () => void;
+  /** True while the preferences drawer chunk is loading on first click. */
+  settingsPending?: boolean;
+  /** Single shared tooltip for repeated episode action buttons. */
+  actionTooltip?: {
+    show: (anchor: HTMLElement, text: string) => void;
+    hide: () => void;
+  };
   preferences: DownloadPreferences;
   deviceProfile: DeviceProfile;
   /** Where links go on this device (a phone sends Click'n'Load to
@@ -490,11 +511,45 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
   // The drawer mounts the first time it opens (fetching its code then) and
   // stays mounted, so closing still animates and reopening is instant.
   const [drawerLoaded, setDrawerLoaded] = useState(false);
+  const [drawerReady, setDrawerReady] = useState(false);
+  const [remoteDrawerLoaded, setRemoteDrawerLoaded] = useState(false);
+  const [desktopPromoLoaded, setDesktopPromoLoaded] = useState(false);
   const [confirmRequest, setConfirmRequest] = useState<DownloadRequest | null>(
     null,
   );
   const confirmDialog = useOverlayState();
   const desktopPromoDialog = useOverlayState();
+  const tooltipListeners = useRef(
+    new Set<(next: { text: string; x: number; y: number } | null) => void>(),
+  );
+  const tooltipTimerRef = useRef<number | undefined>(undefined);
+  const emitTooltip = useCallback(
+    (next: { text: string; x: number; y: number } | null) => {
+      tooltipListeners.current.forEach((listener) => listener(next));
+    },
+    [],
+  );
+  const clearActionTooltip = useCallback(() => {
+    window.clearTimeout(tooltipTimerRef.current);
+    tooltipTimerRef.current = undefined;
+    emitTooltip(null);
+  }, [emitTooltip]);
+  const showActionTooltip = useCallback(
+    (anchor: HTMLElement, text: string) => {
+      window.clearTimeout(tooltipTimerRef.current);
+      tooltipTimerRef.current = window.setTimeout(() => {
+        if (!anchor.isConnected) return;
+        const rect = anchor.getBoundingClientRect();
+        emitTooltip({
+          text,
+          x: Math.round(rect.left + rect.width / 2),
+          y: Math.round(rect.top - 8),
+        });
+      }, 300);
+    },
+    [emitTooltip],
+  );
+  const onDrawerReady = useCallback(() => setDrawerReady(true), []);
   const toastIds = useRef(new Map<string, string>());
   const pollsRef = useRef(new Map<string, { timeout?: number }>());
   const deliveringRef = useRef(new Set<string>());
@@ -525,6 +580,7 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     remoteLinkedRef.current = remoteLinked;
   }, [remoteLinked]);
+  if (remote.panel !== null && !remoteDrawerLoaded) setRemoteDrawerLoaded(true);
   // The newest request still waiting for its PC.
   const remotePending = remote.requests.find((r) => r.status === "pending");
 
@@ -534,6 +590,7 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
     if (remoteLinkedRef.current) return;
     if (hasSeenDesktopPromo()) return;
     markDesktopPromoSeen();
+    setDesktopPromoLoaded(true);
     desktopPromoDialog.open();
   }
 
@@ -1500,12 +1557,22 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
       ),
     };
 
+  useEffect(() => () => window.clearTimeout(tooltipTimerRef.current), []);
+
+  const settingsPending =
+    drawerLoaded && !drawerReady && drawer.isOpen && panel.mode === "settings";
+
   return (
     <DownloadContext.Provider
       value={{
         openDownload,
         getRequestStatus,
         openSettings,
+        settingsPending,
+        actionTooltip: {
+          show: showActionTooltip,
+          hide: clearActionTooltip,
+        },
         preferences,
         deviceProfile,
         destination: effectiveDestination,
@@ -1522,7 +1589,13 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
       }}
     >
       {children}
-      <RemoteDownloadDrawer remote={remote} openPreferences={openSettings} />
+      <ActionTooltipHost
+        listeners={tooltipListeners}
+        onDismiss={clearActionTooltip}
+      />
+      {remoteDrawerLoaded && (
+        <RemoteDownloadDrawer remote={remote} openPreferences={openSettings} />
+      )}
       <DownloadDock
         onSlot={setDockSlot}
         pending={activities.filter(
@@ -1539,47 +1612,24 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
         }
       />
       {confirmation && (
-        <AlertDialog.Backdrop
+        <DownloadConfirmDialog
           isOpen={confirmDialog.isOpen}
           onOpenChange={confirmDialog.setOpen}
-          isDismissable
-          isKeyboardDismissDisabled={false}
-        >
-          <AlertDialog.Container size="sm">
-            <AlertDialog.Dialog>
-              <AlertDialog.Header>
-                <AlertDialog.Icon status="accent">
-                  <Download aria-hidden="true" />
-                </AlertDialog.Icon>
-                <AlertDialog.Heading>
-                  {confirmation.heading}
-                </AlertDialog.Heading>
-              </AlertDialog.Header>
-              <AlertDialog.Body>
-                <p>{confirmation.body}</p>
-              </AlertDialog.Body>
-              <AlertDialog.Footer>
-                <Button slot="close" variant="tertiary">
-                  Cancelar
-                </Button>
-                <Button
-                  slot="close"
-                  onPress={() => dispatchDownload(confirmation.request)}
-                >
-                  Descargar
-                </Button>
-              </AlertDialog.Footer>
-            </AlertDialog.Dialog>
-          </AlertDialog.Container>
-        </AlertDialog.Backdrop>
+          heading={confirmation.heading}
+          body={confirmation.body}
+          onConfirm={() => dispatchDownload(confirmation.request)}
+        />
       )}
-      <DesktopPromoModal
-        isOpen={desktopPromoDialog.isOpen}
-        onOpenChange={desktopPromoDialog.setOpen}
-      />
+      {desktopPromoLoaded && (
+        <DesktopPromoModal
+          isOpen={desktopPromoDialog.isOpen}
+          onOpenChange={desktopPromoDialog.setOpen}
+        />
+      )}
       {drawerLoaded && (
         <DownloadDrawer
           state={drawer}
+          onReady={onDrawerReady}
           title={
             panel.mode === "settings"
               ? "Preferencias de descarga"
@@ -1754,20 +1804,58 @@ function dockLabel(activity: Activity, portable: boolean) {
     : view.title;
 }
 
+function ActionTooltipHost({
+  listeners,
+  onDismiss,
+}: {
+  listeners: {
+    current: Set<(next: { text: string; x: number; y: number } | null) => void>;
+  };
+  onDismiss: () => void;
+}) {
+  const [state, setState] = useState<{
+    text: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  useEffect(() => {
+    const set = listeners.current;
+    set.add(setState);
+    return () => {
+      set.delete(setState);
+    };
+  }, [listeners]);
+  useEffect(() => {
+    if (!state) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onDismiss();
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", onDismiss, {
+      passive: true,
+      capture: true,
+    });
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", onDismiss, { capture: true });
+    };
+  }, [state, onDismiss]);
+  if (!state) return null;
+  return (
+    <div
+      role="tooltip"
+      className="tooltip fixed z-60 pointer-events-none -translate-x-1/2 -translate-y-full"
+      style={{ left: state.x, top: state.y }}
+    >
+      {state.text}
+    </div>
+  );
+}
+
 function DockIcon({ activity }: { activity: Activity }) {
   if (activity.status === "processing" && activity.total > 0) {
     return (
-      <ProgressCircle
-        aria-label="Progreso"
-        value={activity.current}
-        maxValue={activity.total}
-        size="sm"
-      >
-        <ProgressCircle.Track>
-          <ProgressCircle.TrackCircle />
-          <ProgressCircle.FillCircle />
-        </ProgressCircle.Track>
-      </ProgressCircle>
+      <DownloadDockProgress current={activity.current} total={activity.total} />
     );
   }
   return <Download aria-hidden="true" />;

@@ -4,25 +4,23 @@ import {
   Alert,
   Button,
   Checkbox,
-  Dropdown,
   Label,
   NumberField,
-  Separator,
   Spinner,
   Switch,
   toast,
   Tooltip,
   Typography,
-  type Selection,
 } from "@heroui/react";
-import { Check, ChevronDown, Copy, Download, Square, X } from "lucide-react";
+import { Check, Copy, Download, Square } from "lucide-react";
+import dynamic from "next/dynamic";
 import {
+  memo,
   useCallback,
   useEffect,
   useRef,
   useState,
   type KeyboardEvent,
-  type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -43,7 +41,6 @@ import {
 } from "../media-card";
 import { Pagination } from "../pagination";
 import { activeStatuses } from "../downloads/download-activity";
-import { destinationOptions } from "../downloads/download-panels";
 import { remoteEpisodeNumbers } from "../downloads/remote-client";
 import { MAX_JOB_EPISODES, useDownloads } from "../downloads/download-provider";
 import { EpisodeDownloadButton } from "../downloads/episode-download-button";
@@ -52,6 +49,11 @@ import type {
   DownloadActivityStatus,
   DownloadRequest,
 } from "../downloads/download-types";
+
+const SelectionBar = dynamic(
+  () => import("./episode-selection-bar").then((module) => module.SelectionBar),
+  { ssr: false },
+);
 import {
   animePagePath,
   EPISODE_PAGE_SIZE,
@@ -237,16 +239,20 @@ export function EpisodeBrowser({
         setEpisodes(data);
         setPage(target);
         setOrder(targetOrder);
-        // Paged from further down: back to the top of the list (html's
-        // scroll-padding clears the header) and keyboard focus follows.
+        // Paged from further down: back to the top of the list (clearing the
+        // sticky header) and keyboard focus follows.
         const toolbar = toolbarRef.current;
-        const header = Number.parseFloat(
-          getComputedStyle(document.documentElement).scrollPaddingTop,
-        );
+        const rootStyle = getComputedStyle(document.documentElement);
+        const header =
+          (toolbar
+            ? Number.parseFloat(getComputedStyle(toolbar).scrollMarginTop)
+            : Number.NaN) ||
+          Number.parseFloat(rootStyle.scrollPaddingTop) ||
+          0;
         if (
           userAction &&
           toolbar &&
-          toolbar.getBoundingClientRect().top < (header || 0)
+          toolbar.getBoundingClientRect().top < header
         ) {
           toolbar.scrollIntoView({
             behavior: reducedMotion() ? "auto" : "smooth",
@@ -256,11 +262,13 @@ export function EpisodeBrowser({
         }
         return true;
       } catch (error) {
-        if (sequence === requestSeq.current)
+        if (sequence === requestSeq.current) {
+          const described = describeApiError(error);
           setPageError({
             page: target,
-            message: describeApiError(error).detail,
+            message: `${described.title}. ${described.detail}`,
           });
+        }
         return false;
       } finally {
         if (sequence === requestSeq.current) setLoadingPage(null);
@@ -283,10 +291,10 @@ export function EpisodeBrowser({
       );
   }
 
-  // pushState and popstate retain Next's original metadata. Follow the page
-  // that actually loaded, including when Back restores an older router tree.
+  // Keep canonical and og:url pinned to the clean anime URL across client-side
+  // episode pagination and sort changes.
   useEffect(() => {
-    const url = `${siteUrl}${animePagePath(slug, page, { value: order, default: defaultOrder })}`;
+    const url = `${siteUrl}/anime/${slug}`;
     const canonical = document.querySelector<HTMLLinkElement>(
       'link[rel="canonical"]',
     );
@@ -295,7 +303,7 @@ export function EpisodeBrowser({
     );
     if (canonical) canonical.href = url;
     if (openGraphUrl) openGraphUrl.content = url;
-  }, [slug, page, order, defaultOrder]);
+  }, [slug]);
 
   // A fresh load streams the page in behind its skeleton (loading.tsx), and
   // the browser may look for #episodios or #episodio-N before it is shown.
@@ -623,7 +631,7 @@ const growOnReveal =
  * (thumbnail, number, selection and download) where the selection label
  * fills the row as its touch target.
  */
-function EpisodeItem({
+const EpisodeItem = memo(function EpisodeItem({
   episode,
   slug,
   title,
@@ -662,37 +670,27 @@ function EpisodeItem({
           </span>
         </MediaCardMedia>
         {selection ? (
-          <>
-            <Checkbox
-              className="checkbox-visible flex-1 items-stretch self-stretch sm:hidden"
-              isSelected={selection.checked}
-              onChange={selection.onToggle}
-            >
-              <Checkbox.Content className="flex-1">
-                <Checkbox.Control>
-                  <Checkbox.Indicator />
-                </Checkbox.Control>
-                <Label>{name}</Label>
-              </Checkbox.Content>
-            </Checkbox>
-            {/* The card's corner, folded over it (globals.css). */}
-            <Checkbox
-              className="episode-select-corner max-sm:hidden"
-              aria-label={`Seleccionar episodio ${number}`}
-              isSelected={selection.checked}
-              onChange={selection.onToggle}
-            >
-              <Checkbox.Content>
-                <span className="episode-select-corner__icon">
-                  {selection.checked ? (
-                    <Check size={15} strokeWidth={2.8} aria-hidden="true" />
-                  ) : (
-                    <Square size={14} aria-hidden="true" />
-                  )}
-                </span>
-              </Checkbox.Content>
-            </Checkbox>
-          </>
+          // One Checkbox per episode: compact row on phones (<640px), folded
+          // corner triangle from 640px up (globals.css .episode-select-control).
+          <Checkbox
+            className="checkbox-visible episode-select-control"
+            isSelected={selection.checked}
+            onChange={selection.onToggle}
+          >
+            <Checkbox.Content className="episode-select-control__content">
+              <Checkbox.Control className="sm:hidden">
+                <Checkbox.Indicator />
+              </Checkbox.Control>
+              <Label className="sm:sr-only">{name}</Label>
+              <span className="episode-select-corner__icon max-sm:hidden">
+                {selection.checked ? (
+                  <Check size={15} strokeWidth={2.8} aria-hidden="true" />
+                ) : (
+                  <Square size={14} aria-hidden="true" />
+                )}
+              </span>
+            </Checkbox.Content>
+          </Checkbox>
         ) : (
           <div className="contents sm:hidden">
             <MediaCardBody title={name} />
@@ -711,167 +709,7 @@ function EpisodeItem({
       </MediaCard>
     </li>
   );
-}
-
-const destinationLabel = (id: string) =>
-  destinationOptions.find((option) => option.id === id)?.label ?? id;
-
-/** Where the selection goes, changed right there. The menu opens above the
- *  whole bar (`anchorRef`), so it never covers the count. */
-function DestinationMenu({
-  anchorRef,
-}: {
-  anchorRef: RefObject<HTMLDivElement | null>;
-}) {
-  const {
-    destination,
-    deviceProfile,
-    pcTarget,
-    pcs,
-    loadPcs,
-    chooseDestination,
-    openSettings,
-  } = useDownloads();
-  const current =
-    destination === "DESKTOP"
-      ? pcTarget
-        ? `PC · ${pcTarget.name}`
-        : "AnimeHub para PC"
-      : destinationLabel(destination);
-  const selectedKey =
-    destination === "DESKTOP"
-      ? pcTarget
-        ? `pc:${pcTarget.id}`
-        : "DESKTOP"
-      : destination;
-  const options = [
-    ...destinationOptions
-      .filter(
-        (option) => !(deviceProfile === "portable" && option.id === "CNL"),
-      )
-      .map((option) => ({ id: option.id, label: option.label })),
-    ...(pcs.length
-      ? pcs.map((pc) => ({ id: `pc:${pc.id}`, label: `PC · ${pc.name}` }))
-      : destination === "DESKTOP"
-        ? [{ id: "DESKTOP", label: current }]
-        : []),
-  ];
-  const choose = (keys: Selection) => {
-    const key = keys === "all" ? "" : String([...keys][0] ?? "");
-    if (key.startsWith("pc:"))
-      chooseDestination("DESKTOP", key.slice("pc:".length));
-    else if (key && key !== "DESKTOP")
-      chooseDestination(key as "CNL" | "MYJD" | "COPY");
-  };
-  return (
-    <Dropdown onOpenChange={(open) => open && loadPcs()}>
-      <Button
-        size="sm"
-        variant="tertiary"
-        aria-label={`Destino: ${current}`}
-        className="max-w-full"
-      >
-        <span className="min-w-0 truncate">{current}</span>
-        <ChevronDown aria-hidden="true" />
-      </Button>
-      <Dropdown.Popover placement="top start" triggerRef={anchorRef}>
-        <Dropdown.Menu
-          aria-label="Destino"
-          onAction={(key) => key === "settings" && openSettings()}
-        >
-          <Dropdown.Section
-            aria-label="Destinos"
-            selectionMode="single"
-            selectedKeys={new Set([selectedKey])}
-            onSelectionChange={choose}
-          >
-            {options.map((option) => (
-              <Dropdown.Item
-                key={option.id}
-                id={option.id}
-                textValue={option.label}
-              >
-                <Label>{option.label}</Label>
-                <Dropdown.ItemIndicator />
-              </Dropdown.Item>
-            ))}
-          </Dropdown.Section>
-          <Separator />
-          <Dropdown.Item
-            id="settings"
-            textValue="Preferencias de descarga"
-            className="destination-menu__settings"
-          >
-            <Label>Preferencias de descarga</Label>
-          </Dropdown.Item>
-        </Dropdown.Menu>
-      </Dropdown.Popover>
-    </Dropdown>
-  );
-}
-
-function SelectionBar({
-  count,
-  copying,
-  exiting,
-  onExited,
-  busy,
-  onDownload,
-  onClear,
-}: {
-  count: number;
-  copying: boolean;
-  /** The selection was emptied: the bar slides out, then `onExited`. */
-  exiting: boolean;
-  onExited: () => void;
-  busy: boolean;
-  onDownload: () => void;
-  onClear: () => void;
-}) {
-  const tooLarge = count > MAX_JOB_EPISODES;
-  const barRef = useRef<HTMLDivElement>(null);
-  return (
-    <div
-      ref={barRef}
-      className="dock-bar pointer-events-auto flex w-full max-w-md items-center gap-2"
-      data-exiting={exiting || undefined}
-      inert={exiting}
-      onAnimationEnd={(event) => {
-        if (exiting && event.target === event.currentTarget) onExited();
-      }}
-    >
-      <Tooltip delay={300}>
-        <Button
-          isIconOnly
-          variant="ghost"
-          aria-label="Deseleccionar"
-          className="shrink-0"
-          onPress={onClear}
-        >
-          <X aria-hidden="true" />
-        </Button>
-        <Tooltip.Content>Deseleccionar</Tooltip.Content>
-      </Tooltip>
-      <div className="mr-auto flex min-w-0 flex-col items-start">
-        <span className="text-sm text-muted">
-          {tooLarge ? (
-            `Máximo ${formatNumber(MAX_JOB_EPISODES)} por descarga`
-          ) : (
-            <>
-              <strong className="text-foreground">{formatNumber(count)}</strong>{" "}
-              {count === 1 ? "seleccionado" : "seleccionados"}
-            </>
-          )}
-        </span>
-        <DestinationMenu anchorRef={barRef} />
-      </div>
-      <Button isDisabled={tooLarge} isPending={busy} onPress={onDownload}>
-        <BusyIcon busy={busy} copying={copying} />
-        {copying ? "Copiar" : "Descargar"}
-      </Button>
-    </div>
-  );
-}
+});
 
 // Spanish writes decimals with a comma ("12,5", as the cards show); a typed
 // dot means the same. Without this, "12.5" would read as 125.
