@@ -19,30 +19,28 @@ import {
 } from "./device-profile";
 import type { ResolvedEpisode } from "./download-activity";
 import type {
+  DownloadRuntime,
   DownloadRuntimeActions,
-  DownloadRuntimeSnapshot,
+  DownloadRuntimeState,
 } from "./download-runtime";
-import type {
-  DownloadActivityStatus,
-  DownloadDestination,
-  DownloadPreferences,
-  DownloadProviderId,
-  DownloadRequest,
+import {
+  activeDownloadJobsStorageKey,
+  requestKey,
+  type DownloadActivityStatus,
+  type DownloadDestination,
+  type DownloadPreferences,
+  type DownloadProviderId,
+  type DownloadRequest,
 } from "./download-types";
-import { LazyOverlayBoundary, RetryableLazy } from "./lazy-overlay-boundary";
 import { hasRemoteSession } from "./remote-session";
 
-// The download engine, drawers, promo modal and remote-PC client load on
-// demand on first use (or on mount only when a session/job already exists),
-// keeping them out of every route's eager JS bundle.
-const loadDownloadRuntimeComponent = () =>
+// Everything that downloads (jobs, toasts, drawers, MyJDownloader, the linked
+// PCs) loads in one piece on its first use: most page views never need it.
+const loadRuntime = () =>
   import("./download-runtime").then((module) => module.DownloadRuntime);
-
-/** Starts fetching the runtime and drawer code ahead of a likely open (hover/focus). */
-export function preloadDownloadDrawer() {
-  void import("./download-runtime").catch(() => {});
-  void import("./download-drawer").catch(() => {});
-  void import("./download-client").catch(() => {});
+/** Starts fetching it ahead of a likely use (hover/focus). */
+export function preloadDownloads() {
+  void loadRuntime().catch(() => {});
 }
 
 /** Largest explicit list a job accepts (scope EPISODES). */
@@ -68,13 +66,8 @@ interface DownloadContextValue {
     request: DownloadRequest,
   ) => DownloadActivityStatus | undefined;
   openSettings: () => void;
-  /** True while the preferences drawer chunk is loading on first click. */
-  settingsPending?: boolean;
-  /** Single shared tooltip for repeated episode action buttons. */
-  actionTooltip?: {
-    show: (anchor: HTMLElement, text: string) => void;
-    hide: () => void;
-  };
+  /** The preferences were asked for and their code is on its way. */
+  settingsPending: boolean;
   preferences: DownloadPreferences;
   deviceProfile: DeviceProfile;
   /** Where links go on this device (a phone sends Click'n'Load to
@@ -112,12 +105,12 @@ const defaults: DownloadPreferences = {
   destination: "CNL",
 };
 const storageKey = "animehub.download-preferences";
-const activeJobsStorageKey = "animehub.download-jobs.v1";
 const DownloadContext = createContext<DownloadContextValue | null>(null);
 
 type StorageName = "localStorage" | "sessionStorage";
 
-function webStorage(name: StorageName): Storage | null {
+/** Web storage where the browser allows it: downloads work without it. */
+export function webStorage(name: StorageName): Storage | null {
   try {
     return window[name];
   } catch {
@@ -125,7 +118,7 @@ function webStorage(name: StorageName): Storage | null {
   }
 }
 
-function store(name: StorageName, key: string, value: string | null) {
+export function store(name: StorageName, key: string, value: string | null) {
   try {
     if (value === null) webStorage(name)?.removeItem(key);
     else webStorage(name)?.setItem(key, value);
@@ -157,15 +150,12 @@ function storedPreferences(): DownloadPreferences | null {
   }
 }
 
-function hasStoredJobs(): boolean {
-  try {
-    return Boolean(webStorage("sessionStorage")?.getItem(activeJobsStorageKey));
-  } catch {
-    return false;
-  }
-}
+const hasStoredJobs = () =>
+  Boolean(webStorage("sessionStorage")?.getItem(activeDownloadJobsStorageKey));
 
-function useStateRef<T>(initial: T) {
+/** State plus a ref to its latest value, for work that outlives a render
+ *  (requests, polls, toasts). */
+export function useStateRef<T>(initial: T) {
   const [value, setValue] = useState(initial);
   const ref = useRef(initial);
   const set = useCallback((next: T) => {
@@ -181,87 +171,49 @@ export function useDownloads() {
   return value;
 }
 
-type QueuedAction =
-  | { type: "openDownload"; request: DownloadRequest }
-  | { type: "openSettings" }
-  | {
-      type: "chooseDestination";
-      destination: DownloadDestination;
-      pcId?: string;
-    }
-  | { type: "loadPcs" }
-  | {
-      type: "resolveEpisodeLinks";
-      request: DownloadRequest;
-      resolve: (links: EpisodeLinks | null) => void;
-    }
-  | {
-      type: "copyEpisodeLinks";
-      request: DownloadRequest;
-      links: EpisodeLinks;
-      provider?: DownloadProviderId;
-    };
+/** A press that waits for the downloads' code. */
+interface QueuedAction {
+  run: (actions: DownloadRuntimeActions) => void;
+  /** What shows it as pending: a request's buttons or the preferences'. */
+  key?: string;
+  /** Toast title if the code can't load. */
+  failure: string;
+  /** The code didn't load: ends the caller's wait and gives what
+   *  «Reintentar» does instead. */
+  giveUp?: () => QueuedAction;
+}
 
-const emptySnapshot: DownloadRuntimeSnapshot = {
+const SETTINGS = "settings";
+
+const openAction = (request: DownloadRequest): QueuedAction => ({
+  run: (actions) => actions.openDownload(request),
+  key: requestKey(request),
+  failure: "No se pudo iniciar la descarga",
+});
+
+const idleState: DownloadRuntimeState = {
   getRequestStatus: () => undefined,
-  cachedEpisodeLinks: () => undefined,
-  settingsPending: false,
   pcTarget: null,
   pcs: [],
-  dockButtons: null,
 };
 
 /**
- * Thin eager shell for downloads: provides preferences, device profile, the
- * shared episode tooltip and the dock slot synchronously, and lazy-loads
- * `DownloadRuntime` (jobs, toasts, drawers, MyJD and remote-PC client) on
- * first user action or when an active session/job already exists.
+ * What every page needs of the downloads: the preferences, the device and the
+ * dock. The rest is DownloadRuntime, loaded on the first press or when a reload
+ * left something running; until it is ready, presses wait in a queue and their
+ * buttons show as pending.
  */
 export function DownloadProvider({ children }: { children: ReactNode }) {
   const [preferences, setPreferences, preferencesRef] = useStateRef(defaults);
   const [deviceProfile, setDeviceProfile, deviceProfileRef] =
     useStateRef<DeviceProfile>("unknown");
   const [dockSlot, setDockSlot] = useState<HTMLElement | null>(null);
-  const [runtimeActive, setRuntimeActive] = useState(false);
-  const [runtimeAttempt, setRuntimeAttempt] = useState(0);
-  const [runtimeErrored, setRuntimeErrored] = useState(false);
-  const [bootSettingsPending, setBootSettingsPending] = useState(false);
-  const [snapshot, setSnapshot] =
-    useState<DownloadRuntimeSnapshot>(emptySnapshot);
-
-  const runtimeActionsRef = useRef<DownloadRuntimeActions | null>(null);
-  const queuedActionsRef = useRef<QueuedAction[]>([]);
-
-  const tooltipListeners = useRef(
-    new Set<(next: { text: string; x: number; y: number } | null) => void>(),
-  );
-  const tooltipTimerRef = useRef<number | undefined>(undefined);
-  const emitTooltip = useCallback(
-    (next: { text: string; x: number; y: number } | null) => {
-      tooltipListeners.current.forEach((listener) => listener(next));
-    },
-    [],
-  );
-  const clearActionTooltip = useCallback(() => {
-    window.clearTimeout(tooltipTimerRef.current);
-    tooltipTimerRef.current = undefined;
-    emitTooltip(null);
-  }, [emitTooltip]);
-  const showActionTooltip = useCallback(
-    (anchor: HTMLElement, text: string) => {
-      window.clearTimeout(tooltipTimerRef.current);
-      tooltipTimerRef.current = window.setTimeout(() => {
-        if (!anchor.isConnected) return;
-        const rect = anchor.getBoundingClientRect();
-        emitTooltip({
-          text,
-          x: Math.round(rect.left + rect.width / 2),
-          y: Math.round(rect.top - 8),
-        });
-      }, 300);
-    },
-    [emitTooltip],
-  );
+  const [dockButtons, setDockButtons] = useState<HTMLElement | null>(null);
+  const [Runtime, setRuntime] = useState<typeof DownloadRuntime | null>(null);
+  const [runtimeState, setRuntimeState] = useState(idleState);
+  const [queue, setQueue, queueRef] = useStateRef<QueuedAction[]>([]);
+  const actionsRef = useRef<DownloadRuntimeActions | null>(null);
+  const loadingRef = useRef(false);
 
   const savePreferences = useCallback(
     (next: DownloadPreferences) => {
@@ -271,6 +223,8 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
     [setPreferences],
   );
 
+  /** Another tab may have changed the preferences since this one read them:
+   *  an action goes where they say now. */
   const syncPreferences = useCallback(() => {
     const stored = storedPreferences();
     if (
@@ -280,144 +234,134 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
       setPreferences(stored);
   }, [preferencesRef, setPreferences]);
 
-  const activateRuntime = useCallback(() => {
-    if (runtimeErrored) {
-      setRuntimeErrored(false);
-      setRuntimeAttempt((n) => n + 1);
-    }
-    setRuntimeActive(true);
-  }, [runtimeErrored]);
-
-  const flushQueue = useCallback((actions: DownloadRuntimeActions) => {
-    const queued = queuedActionsRef.current.splice(0);
-    for (const item of queued) {
-      switch (item.type) {
-        case "openDownload":
-          actions.openDownload(item.request);
-          break;
-        case "openSettings":
-          actions.openSettings();
-          break;
-        case "chooseDestination":
-          actions.chooseDestination(item.destination, item.pcId);
-          break;
-        case "loadPcs":
-          actions.loadPcs();
-          break;
-        case "resolveEpisodeLinks":
-          void actions.resolveEpisodeLinks(item.request).then(item.resolve);
-          break;
-        case "copyEpisodeLinks":
-          actions.copyEpisodeLinks(item.request, item.links, item.provider);
-          break;
-      }
-    }
-  }, []);
-
-  const handleRegister = useCallback(
-    (actions: DownloadRuntimeActions) => {
-      runtimeActionsRef.current = actions;
-      setBootSettingsPending(false);
-      setRuntimeErrored(false);
-      flushQueue(actions);
+  const startRuntime = useCallback(
+    function start() {
+      // Set until it fails: once loaded, it stays.
+      if (loadingRef.current) return;
+      loadingRef.current = true;
+      loadRuntime().then(
+        (component) => setRuntime(() => component),
+        () => {
+          loadingRef.current = false;
+          const failed = queueRef.current;
+          setQueue([]);
+          const again = failed.map((action) => action.giveUp?.() ?? action);
+          const toastId = toast.danger(
+            failed[0]?.failure ?? "No se pudieron reanudar las descargas",
+            {
+              description: "Comprueba tu conexión e inténtalo de nuevo.",
+              timeout: 0,
+              actionProps: {
+                children: "Reintentar",
+                onPress: () => {
+                  toast.close(toastId);
+                  setQueue([...queueRef.current, ...again]);
+                  start();
+                },
+              },
+            },
+          );
+        },
+      );
     },
-    [flushQueue],
+    [queueRef, setQueue],
+  );
+
+  const enqueue = useCallback(
+    (action: QueuedAction) => {
+      if (actionsRef.current) return action.run(actionsRef.current);
+      setQueue([...queueRef.current, action]);
+      startRuntime();
+    },
+    [queueRef, setQueue, startRuntime],
+  );
+
+  const onReady = useCallback(
+    (actions: DownloadRuntimeActions) => {
+      actionsRef.current = actions;
+      const waiting = queueRef.current;
+      setQueue([]);
+      for (const action of waiting) action.run(actions);
+    },
+    [queueRef, setQueue],
   );
 
   const openDownload = useCallback(
-    (request: DownloadRequest) => {
-      if (runtimeActionsRef.current) {
-        runtimeActionsRef.current.openDownload(request);
-        return;
-      }
-      queuedActionsRef.current.push({ type: "openDownload", request });
-      activateRuntime();
-    },
-    [activateRuntime],
+    (request: DownloadRequest) => enqueue(openAction(request)),
+    [enqueue],
   );
 
-  const openSettings = useCallback(() => {
-    if (runtimeActionsRef.current) {
-      runtimeActionsRef.current.openSettings();
-      return;
-    }
-    setBootSettingsPending(true);
-    queuedActionsRef.current.push({ type: "openSettings" });
-    activateRuntime();
-  }, [activateRuntime]);
+  const openSettings = useCallback(
+    () =>
+      enqueue({
+        run: (actions) => actions.openSettings(),
+        key: SETTINGS,
+        failure: "No se pudieron abrir las preferencias",
+      }),
+    [enqueue],
+  );
 
   const chooseDestination = useCallback(
     (destination: DownloadDestination, pcId?: string) => {
-      if (runtimeActionsRef.current) {
-        runtimeActionsRef.current.chooseDestination(destination, pcId);
-        return;
-      }
       syncPreferences();
       savePreferences({ ...preferencesRef.current, destination });
-      if (pcId) {
-        queuedActionsRef.current.push({
-          type: "chooseDestination",
-          destination,
-          pcId,
-        });
-        activateRuntime();
-      }
+      // The PCs come from the runtime: with one chosen, it is there.
+      if (pcId) actionsRef.current?.choosePc(pcId);
     },
-    [activateRuntime, preferencesRef, savePreferences, syncPreferences],
+    [preferencesRef, savePreferences, syncPreferences],
   );
 
   const loadPcs = useCallback(() => {
-    if (!hasRemoteSession()) return;
-    if (runtimeActionsRef.current) {
-      runtimeActionsRef.current.loadPcs();
-      return;
-    }
-    queuedActionsRef.current.push({ type: "loadPcs" });
-    activateRuntime();
-  }, [activateRuntime]);
+    if (hasRemoteSession())
+      enqueue({
+        run: (actions) => actions.loadPcs(),
+        failure: "No se pudieron cargar los dispositivos vinculados",
+      });
+  }, [enqueue]);
+
+  const cachedEpisodeLinks = useCallback(
+    (request: DownloadRequest) =>
+      actionsRef.current?.cachedEpisodeLinks(request),
+    [],
+  );
 
   const resolveEpisodeLinks = useCallback(
-    (request: DownloadRequest): Promise<EpisodeLinks | null> => {
-      if (runtimeActionsRef.current)
-        return runtimeActionsRef.current.resolveEpisodeLinks(request);
-      return new Promise<EpisodeLinks | null>((resolve) => {
-        queuedActionsRef.current.push({
-          type: "resolveEpisodeLinks",
-          request,
-          resolve,
-        });
-        activateRuntime();
-      });
-    },
-    [activateRuntime],
+    (request: DownloadRequest) =>
+      new Promise<EpisodeLinks | null>((resolve) =>
+        enqueue({
+          run: (actions) =>
+            void actions.resolveEpisodeLinks(request).then(resolve),
+          failure: "No se pudo iniciar la descarga",
+          giveUp: () => {
+            resolve(null);
+            // As after a failed lookup: retrying copies every link.
+            return openAction(request);
+          },
+        }),
+      ),
+    [enqueue],
   );
 
   const copyEpisodeLinks = useCallback(
-    (
-      request: DownloadRequest,
-      links: EpisodeLinks,
-      provider?: DownloadProviderId,
-    ) => {
-      if (runtimeActionsRef.current) {
-        runtimeActionsRef.current.copyEpisodeLinks(request, links, provider);
-        return;
-      }
-      queuedActionsRef.current.push({
-        type: "copyEpisodeLinks",
-        request,
-        links,
-        provider,
-      });
-      activateRuntime();
-    },
-    [activateRuntime],
+    (...args: Parameters<DownloadContextValue["copyEpisodeLinks"]>) =>
+      // The links come from the runtime: with them, it is there.
+      actionsRef.current?.copyEpisodeLinks(...args),
+    [],
   );
+
+  const getRequestStatus = (request: DownloadRequest) => {
+    const key = requestKey(request);
+    return queue.some((action) => action.key === key)
+      ? "resolving"
+      : runtimeState.getRequestStatus(request);
+  };
 
   const hydrateShell = useEffectEvent((profile: DeviceProfile) => {
     setDeviceProfile(profile);
     const stored = storedPreferences();
     if (stored) savePreferences(stored);
-    if (stored || hasStoredJobs() || hasRemoteSession()) setRuntimeActive(true);
+    // Jobs a reload interrupted and requests waiting for a PC show at once.
+    if (hasStoredJobs() || hasRemoteSession()) startRuntime();
   });
 
   // Preferences changed in another tab apply here at once.
@@ -442,89 +386,45 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  useEffect(() => () => window.clearTimeout(tooltipTimerRef.current), []);
-
   const effectiveDestination = getEffectiveDestination(
     deviceProfile,
     preferences.destination,
   );
-  const settingsPending = bootSettingsPending || snapshot.settingsPending;
 
   return (
     <DownloadContext.Provider
       value={{
         openDownload,
-        getRequestStatus: snapshot.getRequestStatus,
+        getRequestStatus,
         openSettings,
-        settingsPending,
-        actionTooltip: {
-          show: showActionTooltip,
-          hide: clearActionTooltip,
-        },
+        settingsPending: queue.some((action) => action.key === SETTINGS),
         preferences,
         deviceProfile,
         destination: effectiveDestination,
-        pcTarget: snapshot.pcTarget,
-        pcs: snapshot.pcs,
+        pcTarget: runtimeState.pcTarget,
+        pcs: runtimeState.pcs,
         loadPcs,
         chooseDestination,
         dockSlot,
-        cachedEpisodeLinks: snapshot.cachedEpisodeLinks,
+        cachedEpisodeLinks,
         resolveEpisodeLinks,
         copyEpisodeLinks,
       }}
     >
       {children}
-      <ActionTooltipHost
-        listeners={tooltipListeners}
-        onDismiss={clearActionTooltip}
-      />
-      <DownloadDock onSlot={setDockSlot} buttons={snapshot.dockButtons} />
-      {runtimeActive && (
-        <LazyOverlayBoundary
-          resetKey={runtimeAttempt}
-          onError={(_error, retry) => {
-            const dropped = queuedActionsRef.current.splice(0);
-            const reopenSettings = dropped.some(
-              (item) => item.type === "openSettings",
-            );
-            for (const item of dropped) {
-              if (item.type === "resolveEpisodeLinks") item.resolve(null);
-            }
-            setBootSettingsPending(false);
-            setRuntimeErrored(true);
-            toast.danger("No se pudo abrir la ventana", {
-              description: "Comprueba tu conexión e inténtalo de nuevo.",
-              actionProps: {
-                children: "Reintentar",
-                onPress: () => {
-                  setRuntimeErrored(false);
-                  if (reopenSettings) {
-                    setBootSettingsPending(true);
-                    queuedActionsRef.current.push({ type: "openSettings" });
-                  }
-                  setRuntimeAttempt((n) => n + 1);
-                  retry();
-                },
-              },
-            });
-          }}
-        >
-          <RetryableLazy
-            load={loadDownloadRuntimeComponent}
-            attempt={runtimeAttempt}
-            componentProps={{
-              preferences,
-              preferencesRef,
-              deviceProfile,
-              deviceProfileRef,
-              savePreferences,
-              syncPreferences,
-              onRegister: handleRegister,
-              onSnapshot: setSnapshot,
-            }}
-          />
-        </LazyOverlayBoundary>
+      <DownloadDock onButtons={setDockButtons} onSlot={setDockSlot} />
+      {Runtime && (
+        <Runtime
+          preferences={preferences}
+          preferencesRef={preferencesRef}
+          deviceProfile={deviceProfile}
+          deviceProfileRef={deviceProfileRef}
+          savePreferences={savePreferences}
+          syncPreferences={syncPreferences}
+          dockButtons={dockButtons}
+          onReady={onReady}
+          onState={setRuntimeState}
+        />
       )}
     </DownloadContext.Provider>
   );
@@ -537,16 +437,19 @@ export function DownloadProvider({ children }: { children: ReactNode }) {
  * page padding.
  */
 function DownloadDock({
+  onButtons,
   onSlot,
-  buttons,
 }: {
+  onButtons: (element: HTMLElement | null) => void;
   onSlot: (element: HTMLElement | null) => void;
-  buttons: ReactNode;
 }) {
   const dockRef = useRef<HTMLDivElement>(null);
+  // A landmark only while it shows something (button or selection bar), so
+  // its controls are reachable from landmark navigation.
   const [occupied, setOccupied] = useState(false);
-  const showsButton = Boolean(buttons);
 
+  // Measured whenever its size changes, before paint (the page's end makes
+  // room in the same frame).
   useLayoutEffect(() => {
     const dock = dockRef.current;
     if (!dock) return;
@@ -569,7 +472,7 @@ function DownloadDock({
       observer?.disconnect();
       root.style.removeProperty("--download-dock-height");
     };
-  }, [showsButton]);
+  }, []);
 
   return (
     <div
@@ -578,56 +481,8 @@ function DownloadDock({
       aria-label={occupied ? "Descargas y selección" : undefined}
       className="download-dock page-container pointer-events-none flex flex-col items-end gap-3"
     >
-      {buttons}
+      <div ref={onButtons} className="contents" />
       <div ref={onSlot} className="flex w-full justify-center empty:hidden" />
-    </div>
-  );
-}
-
-function ActionTooltipHost({
-  listeners,
-  onDismiss,
-}: {
-  listeners: {
-    current: Set<(next: { text: string; x: number; y: number } | null) => void>;
-  };
-  onDismiss: () => void;
-}) {
-  const [state, setState] = useState<{
-    text: string;
-    x: number;
-    y: number;
-  } | null>(null);
-  useEffect(() => {
-    const set = listeners.current;
-    set.add(setState);
-    return () => {
-      set.delete(setState);
-    };
-  }, [listeners]);
-  useEffect(() => {
-    if (!state) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onDismiss();
-    };
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("scroll", onDismiss, {
-      passive: true,
-      capture: true,
-    });
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("scroll", onDismiss, { capture: true });
-    };
-  }, [state, onDismiss]);
-  if (!state) return null;
-  return (
-    <div
-      role="tooltip"
-      className="tooltip fixed z-60 pointer-events-none -translate-x-1/2 -translate-y-full"
-      style={{ left: state.x, top: state.y }}
-    >
-      {state.text}
     </div>
   );
 }

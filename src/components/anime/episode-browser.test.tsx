@@ -477,7 +477,7 @@ describe("EpisodeBrowser", () => {
     fireEvent.click(within(alert).getByRole("button", { name: "Reintentar" }));
 
     await waitFor(() => expect(window.location.search).toBe("?page=2"));
-    expect(metadata()).toEqual(Array(2).fill(`${siteUrl}/anime/otome`));
+    expect(metadata()).toEqual(Array(2).fill(`${siteUrl}/anime/otome?page=2`));
     expect(document.querySelectorAll('link[rel="canonical"]')).toHaveLength(1);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(
@@ -524,7 +524,7 @@ describe("EpisodeBrowser", () => {
       {},
       true,
     );
-    expect(metadata()).toEqual(Array(2).fill(`${siteUrl}/anime/otome`));
+    expect(metadata()).toEqual(Array(2).fill(`${siteUrl}/anime/otome?page=2`));
   });
 
   it("keeps the pressed pager control focused while its page loads", () => {

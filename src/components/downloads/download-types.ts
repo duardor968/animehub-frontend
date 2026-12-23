@@ -72,3 +72,19 @@ export interface DownloadRequest {
   /** Ask the API to re-scrape instead of reusing cached links (retries). */
   refresh?: boolean;
 }
+
+/** Stable identity for "the same download": used to de-duplicate toasts and
+ *  to tell a button that its own request is still running. */
+export function requestKey(request: DownloadRequest): string {
+  if (request.all) return `${request.slug}|all`;
+  if (request.episodeNumbers) {
+    const numbers = [...new Set(request.episodeNumbers)].sort(
+      (left, right) => left - right,
+    );
+    return `${request.slug}|ep|${numbers.join(",")}`;
+  }
+  return `${request.slug}|range|${request.from ?? ""}-${request.to ?? ""}`;
+}
+
+/** Where the session keeps the jobs a reload picks up again. */
+export const activeDownloadJobsStorageKey = "animehub.download-jobs.v1";

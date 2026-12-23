@@ -2,7 +2,7 @@
 
 import { Button, Spinner, Tooltip } from "@heroui/react";
 import { Settings } from "lucide-react";
-import { preloadDownloadDrawer, useDownloads } from "./download-provider";
+import { preloadDownloads, useDownloads } from "./download-provider";
 
 const label = "Preferencias de descarga";
 
@@ -17,8 +17,8 @@ export function DownloadSettingsButton() {
     "aria-label": label,
     isPending: settingsPending,
     onPress: openSettings,
-    onHoverStart: preloadDownloadDrawer,
-    onFocus: preloadDownloadDrawer,
+    onHoverStart: preloadDownloads,
+    onFocus: preloadDownloads,
   } as const;
   const icon = settingsPending ? (
     <Spinner color="current" size="sm" aria-hidden="true" />

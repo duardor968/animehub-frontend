@@ -5,33 +5,21 @@ import {
   Dropdown,
   Label,
   Separator,
-  Spinner,
-  Tooltip,
   type Selection,
 } from "@heroui/react";
-import { ChevronDown, Copy, Download, X } from "lucide-react";
-import { useRef, type RefObject } from "react";
-import { formatNumber } from "@/lib/format";
-import { MAX_JOB_EPISODES, useDownloads } from "../downloads/download-provider";
+import { ChevronDown } from "lucide-react";
+import type { RefObject } from "react";
+import { useDownloads } from "../downloads/download-provider";
 import { destinationOptions } from "../downloads/download-types";
-
-const destinationLabel = (id: string) =>
-  destinationOptions.find((option) => option.id === id)?.label ?? id;
-
-function BusyIcon({ busy, copying }: { busy: boolean; copying: boolean }) {
-  if (busy) return <Spinner size="sm" color="current" aria-hidden="true" />;
-  return copying ? (
-    <Copy aria-hidden="true" />
-  ) : (
-    <Download aria-hidden="true" />
-  );
-}
 
 /** Where the selection goes, changed right there. The menu opens above the
  *  whole bar (`anchorRef`), so it never covers the count. */
-function DestinationMenu({
+export function DestinationMenu({
+  current,
   anchorRef,
 }: {
+  /** The destination's name, on the button. */
+  current: string;
   anchorRef: RefObject<HTMLDivElement | null>;
 }) {
   const {
@@ -43,12 +31,6 @@ function DestinationMenu({
     chooseDestination,
     openSettings,
   } = useDownloads();
-  const current =
-    destination === "DESKTOP"
-      ? pcTarget
-        ? `PC · ${pcTarget.name}`
-        : "AnimeHub para PC"
-      : destinationLabel(destination);
   const selectedKey =
     destination === "DESKTOP"
       ? pcTarget
@@ -118,70 +100,5 @@ function DestinationMenu({
         </Dropdown.Menu>
       </Dropdown.Popover>
     </Dropdown>
-  );
-}
-
-/** Floating selection bar for EpisodeBrowser, loaded on demand once at least
- *  one episode is selected so Dropdown/Menu stay off initial page load. */
-export function SelectionBar({
-  count,
-  copying,
-  exiting,
-  onExited,
-  busy,
-  onDownload,
-  onClear,
-}: {
-  count: number;
-  copying: boolean;
-  /** The selection was emptied: the bar slides out, then `onExited`. */
-  exiting: boolean;
-  onExited: () => void;
-  busy: boolean;
-  onDownload: () => void;
-  onClear: () => void;
-}) {
-  const tooLarge = count > MAX_JOB_EPISODES;
-  const barRef = useRef<HTMLDivElement>(null);
-  return (
-    <div
-      ref={barRef}
-      className="dock-bar pointer-events-auto flex w-full max-w-md items-center gap-2"
-      data-exiting={exiting || undefined}
-      inert={exiting}
-      onAnimationEnd={(event) => {
-        if (exiting && event.target === event.currentTarget) onExited();
-      }}
-    >
-      <Tooltip delay={300}>
-        <Button
-          isIconOnly
-          variant="ghost"
-          aria-label="Deseleccionar"
-          className="shrink-0"
-          onPress={onClear}
-        >
-          <X aria-hidden="true" />
-        </Button>
-        <Tooltip.Content>Deseleccionar</Tooltip.Content>
-      </Tooltip>
-      <div className="mr-auto flex min-w-0 flex-col items-start">
-        <span className="text-sm text-muted">
-          {tooLarge ? (
-            `Máximo ${formatNumber(MAX_JOB_EPISODES)} por descarga`
-          ) : (
-            <>
-              <strong className="text-foreground">{formatNumber(count)}</strong>{" "}
-              {count === 1 ? "seleccionado" : "seleccionados"}
-            </>
-          )}
-        </span>
-        <DestinationMenu anchorRef={barRef} />
-      </div>
-      <Button isDisabled={tooLarge} isPending={busy} onPress={onDownload}>
-        <BusyIcon busy={busy} copying={copying} />
-        {copying ? "Copiar" : "Descargar"}
-      </Button>
-    </div>
   );
 }

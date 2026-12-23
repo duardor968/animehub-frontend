@@ -33,8 +33,6 @@ import {
   type DownloadProviderId,
 } from "./download-types";
 
-export { destinationOptions };
-
 export interface MyJdDevice {
   id: string;
   name: string;
@@ -373,8 +371,7 @@ export function PreferencesPanel({
         remote={remote}
         desktopSelected={effectiveDestination === "DESKTOP"}
       />
-      {/* Desktop installers apply only on computers, not phones or tablets. */}
-      {!portable && <PreferencesDesktopCard />}
+      <PreferencesDesktopCard />
       {effectiveDestination !== "DESKTOP" && (
         <>
           <RadioGroup

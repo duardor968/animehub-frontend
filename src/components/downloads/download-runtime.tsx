@@ -1,17 +1,15 @@
 "use client";
 
-import { Button, toast, useOverlayState } from "@heroui/react";
-import { Download } from "lucide-react";
 import {
-  useCallback,
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+  AlertDialog,
+  Button,
+  ProgressCircle,
+  toast,
+  useOverlayState,
+} from "@heroui/react";
+import { Download } from "lucide-react";
+import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   ApiConnectionError,
   ApiResponseError,
@@ -23,7 +21,6 @@ import { formatNumber, plural } from "@/lib/format";
 import {
   ActivityToastBody,
   RequestTitle,
-  activeStatuses,
   deliverableEpisodes,
   deliveredSentence,
   formatProgress,
@@ -35,13 +32,21 @@ import {
   type SavedJob,
 } from "./download-activity";
 import {
+  connectMyJd,
+  copyLinks,
+  disconnectMyJd,
+  isMyJdConnected,
+  listMyJdDevices,
+  sendToClickNLoad,
+  sendToMyJd,
+} from "./download-client";
+import {
   collectUrls,
   describeConfirmation,
   describeLinks,
   describeRequest,
   failedEpisodeNumbers,
   requestEpisodeCount,
-  requestKey,
 } from "./download-copy";
 import {
   ClickNLoadError,
@@ -56,50 +61,30 @@ import {
   saveActiveDownloadJobs,
   type PersistedDownloadJob,
 } from "./download-job-storage";
+import { DownloadDrawer } from "./download-drawer";
 import type { MyJdDevice } from "./download-panels";
-import type { RemoteDownloads } from "./use-remote-downloads";
-import { hasRemoteSession } from "./remote-session";
+import { useRemoteDownloads } from "./use-remote-downloads";
+import { RemoteDownloadDrawer, RemotePendingButton } from "./remote-panels";
+import { DesktopPromoModal } from "./desktop-promo";
 import { hasSeenDesktopPromo, markDesktopPromoSeen } from "./desktop-release";
-import { LazyOverlayBoundary, RetryableLazy } from "./lazy-overlay-boundary";
-import type { RemoteHostSnapshot } from "./remote-downloads-host";
-import type {
-  AudioPreference,
-  DownloadActivityStatus,
-  DownloadDestination,
-  DownloadPreferences,
-  DownloadProviderId,
-  DownloadRequest,
+import {
+  activeStatuses,
+  requestKey,
+  type AudioPreference,
+  type DownloadActivityStatus,
+  type DownloadDestination,
+  type DownloadPreferences,
+  type DownloadProviderId,
+  type DownloadRequest,
 } from "./download-types";
 import {
   MAX_JOB_EPISODES,
   jobPollInterval,
-  preloadDownloadDrawer,
+  store,
+  useStateRef,
+  webStorage,
   type EpisodeLinks,
 } from "./download-provider";
-
-const loadDownloadDrawerComponent = () =>
-  import("./download-drawer").then((module) => module.DownloadDrawer);
-const loadDesktopPromoModalComponent = () =>
-  import("./desktop-promo").then((module) => module.DesktopPromoModal);
-const loadDownloadConfirmDialogComponent = () =>
-  import("./download-confirm-dialog").then(
-    (module) => module.DownloadConfirmDialog,
-  );
-const loadDownloadDockProgressComponent = () =>
-  import("./download-progress").then((module) => module.DownloadDockProgress);
-const loadRemoteDownloadsHostComponent = () =>
-  import("./remote-downloads-host").then(
-    (module) => module.RemoteDownloadsHost,
-  );
-
-type DownloadClientModule = typeof import("./download-client");
-let cachedDownloadClient: DownloadClientModule | null = null;
-async function loadDownloadClient(): Promise<DownloadClientModule> {
-  if (cachedDownloadClient) return cachedDownloadClient;
-  const loaded = await import("./download-client");
-  cachedDownloadClient = loaded;
-  return loaded;
-}
 
 /** The resolve endpoint accepts up to 50 episodes; more need a background job. */
 const MAX_QUICK_EPISODES = 50;
@@ -325,37 +310,8 @@ function persistable(activity: Activity): PersistedDownloadJob[] {
   ];
 }
 
-function sessionStorageSafe(): Storage | null {
-  try {
-    return window.sessionStorage;
-  } catch {
-    return null;
-  }
-}
-
-function storeSession(key: string, value: string | null) {
-  try {
-    if (value === null) sessionStorageSafe()?.removeItem(key);
-    else sessionStorageSafe()?.setItem(key, value);
-  } catch {
-    // Full or blocked: the live state still works.
-  }
-}
-
 function findIn(list: Activity[], id: string | null | undefined) {
   return id ? list.find((activity) => activity.id === id) : undefined;
-}
-
-/** State plus a ref to its latest value, for work that outlives a render
- *  (requests, polls, toasts). */
-function useStateRef<T>(initial: T) {
-  const [value, setValue] = useState(initial);
-  const ref = useRef(initial);
-  const set = useCallback((next: T) => {
-    ref.current = next;
-    setValue(next);
-  }, []);
-  return [value, set, ref] as const;
 }
 
 /** What the drawer shows and, for devices or links, what it acts on. */
@@ -366,45 +322,13 @@ interface DrawerPanel {
   activityId?: string;
 }
 
-const noop = () => undefined;
-const idleRemote: RemoteDownloads = {
-  devices: [],
-  loaded: false,
-  requests: [],
-  status: () => "",
-  brief: () => ({ state: "", name: "" }),
-  preferred: "",
-  target: null,
-  chosenDeviceId: "",
-  setChosenDeviceId: noop,
-  choosePreferred: noop,
-  busy: false,
-  error: null,
-  errorScope: "settings",
-  profileRetry: null,
-  clearError: noop,
-  panel: null,
-  setPanel: noop,
-  selectedRequest: null,
-  download: null,
-  canRetry: false,
-  start: noop,
-  refresh: noop,
-  link: noop,
-  unlink: noop,
-  cancel: noop,
-  choose: noop,
-  retry: noop,
-  retryProfile: noop,
-  view: noop,
-  list: noop,
-};
-
+/** What the shell (download-provider.tsx) calls. */
 export interface DownloadRuntimeActions {
   openDownload: (request: DownloadRequest) => void;
   openSettings: () => void;
-  chooseDestination: (destination: DownloadDestination, pcId?: string) => void;
   loadPcs: () => void;
+  choosePc: (id: string) => void;
+  cachedEpisodeLinks: (request: DownloadRequest) => EpisodeLinks | undefined;
   resolveEpisodeLinks: (
     request: DownloadRequest,
   ) => Promise<EpisodeLinks | null>;
@@ -415,17 +339,20 @@ export interface DownloadRuntimeActions {
   ) => void;
 }
 
-export interface DownloadRuntimeSnapshot {
+/** What the page shows of the downloads. */
+export interface DownloadRuntimeState {
   getRequestStatus: (
     request: DownloadRequest,
   ) => DownloadActivityStatus | undefined;
-  cachedEpisodeLinks: (request: DownloadRequest) => EpisodeLinks | undefined;
-  settingsPending: boolean;
   pcTarget: { id: string; name: string } | null;
   pcs: { id: string; name: string }[];
-  dockButtons: ReactNode;
 }
 
+/**
+ * Downloads, their toasts and the drawer. Handlers read the latest state
+ * through refs, never from the render: toasts and requests keep the closures
+ * of the render that started them.
+ */
 export function DownloadRuntime({
   preferences,
   preferencesRef,
@@ -433,8 +360,9 @@ export function DownloadRuntime({
   deviceProfileRef,
   savePreferences,
   syncPreferences,
-  onRegister,
-  onSnapshot,
+  dockButtons,
+  onReady,
+  onState,
 }: {
   preferences: DownloadPreferences;
   preferencesRef: { current: DownloadPreferences };
@@ -442,8 +370,11 @@ export function DownloadRuntime({
   deviceProfileRef: { current: DeviceProfile };
   savePreferences: (next: DownloadPreferences) => void;
   syncPreferences: () => void;
-  onRegister: (actions: DownloadRuntimeActions) => void;
-  onSnapshot: (snapshot: DownloadRuntimeSnapshot) => void;
+  /** The dock's place for the pending-download buttons. */
+  dockButtons: HTMLElement | null;
+  /** Called once, with the reload's jobs already restored. */
+  onReady: (actions: DownloadRuntimeActions) => void;
+  onState: (state: DownloadRuntimeState) => void;
 }) {
   const [activities, setActivities, activitiesRef] = useStateRef<Activity[]>(
     [],
@@ -461,36 +392,11 @@ export function DownloadRuntime({
   const [connecting, setConnecting] = useState(false);
   const [deviceError, setDeviceError] = useState<string | null>(null);
   const [devicesLoading, setDevicesLoading] = useState(false);
-
-  // Lazy overlays and retry counters (incremented on ChunkLoadError retry).
-  const [drawerLoaded, setDrawerLoaded] = useState(false);
-  const [drawerReady, setDrawerReady] = useState(false);
-  const [drawerAttempt, setDrawerAttempt] = useState(0);
-  const [drawerErrored, setDrawerErrored] = useState(false);
-  const [desktopPromoLoaded, setDesktopPromoLoaded] = useState(false);
-  const [confirmAttempt, setConfirmAttempt] = useState(0);
-  const [remoteActive, setRemoteActive] = useState(() => hasRemoteSession());
-  const [remoteAttempt, setRemoteAttempt] = useState(0);
-  const [remoteHost, setRemoteHost] = useState<RemoteHostSnapshot | null>(null);
   const [confirmRequest, setConfirmRequest] = useState<DownloadRequest | null>(
     null,
   );
   const confirmDialog = useOverlayState();
   const desktopPromoDialog = useOverlayState();
-
-  const remote = remoteHost?.remote ?? idleRemote;
-  const remoteRef = useRef<RemoteDownloads | null>(null);
-  const pendingRemoteStartRef = useRef<{
-    request: DownloadRequest;
-    needDestination: () => void;
-  } | null>(null);
-  const pendingRemotePreferredRef = useRef<string | null>(null);
-  const pendingRemoteRefreshRef = useRef(false);
-
-  const onDrawerReady = useCallback(() => {
-    setDrawerReady(true);
-    setDrawerErrored(false);
-  }, []);
   const toastIds = useRef(new Map<string, string>());
   const pollsRef = useRef(new Map<string, { timeout?: number }>());
   const deliveringRef = useRef(new Set<string>());
@@ -515,31 +421,14 @@ export function DownloadRuntime({
     },
   });
   const { open: openDrawer, close: closeDrawer } = drawer;
-
+  const remote = useRemoteDownloads(drawer.isOpen && panel.mode === "settings");
   const remoteLinked = remote.devices.length > 0 || remote.target !== null;
   const remoteLinkedRef = useRef(remoteLinked);
   useLayoutEffect(() => {
     remoteLinkedRef.current = remoteLinked;
   }, [remoteLinked]);
-
-  const handleRemoteSnapshot = useCallback((snapshot: RemoteHostSnapshot) => {
-    remoteRef.current = snapshot.remote;
-    setRemoteHost(snapshot);
-    if (pendingRemotePreferredRef.current !== null) {
-      const pcId = pendingRemotePreferredRef.current;
-      pendingRemotePreferredRef.current = null;
-      snapshot.remote.choosePreferred(pcId);
-    }
-    if (pendingRemoteRefreshRef.current) {
-      pendingRemoteRefreshRef.current = false;
-      snapshot.remote.refresh();
-    }
-    if (pendingRemoteStartRef.current) {
-      const next = pendingRemoteStartRef.current;
-      pendingRemoteStartRef.current = null;
-      snapshot.remote.start(next.request, next.needDestination);
-    }
-  }, []);
+  // The newest request still waiting for its PC.
+  const remotePending = remote.requests.find((r) => r.status === "pending");
 
   function maybeShowDesktopPromo() {
     if (!mountedRef.current) return;
@@ -547,7 +436,6 @@ export function DownloadRuntime({
     if (remoteLinkedRef.current) return;
     if (hasSeenDesktopPromo()) return;
     markDesktopPromoSeen();
-    setDesktopPromoLoaded(true);
     desktopPromoDialog.open();
   }
 
@@ -558,14 +446,7 @@ export function DownloadRuntime({
   }
 
   function showDrawer(next: DrawerPanel) {
-    if (next.mode === "settings") setRemoteActive(true);
     setPanel(next);
-    if (drawerErrored) {
-      setDrawerErrored(false);
-      setDrawerReady(false);
-      setDrawerAttempt((n) => n + 1);
-    }
-    setDrawerLoaded(true);
     openDrawer();
   }
 
@@ -580,7 +461,7 @@ export function DownloadRuntime({
   function replaceActivities(next: Activity[]) {
     if (!mountedRef.current) return;
     setActivities(next);
-    const session = sessionStorageSafe();
+    const session = webStorage("sessionStorage");
     if (session) saveActiveDownloadJobs(session, next.flatMap(persistable));
   }
 
@@ -702,44 +583,21 @@ export function DownloadRuntime({
     if (publish) publishActivity(updated);
   }
 
-  function chooseDestination(destination: DownloadDestination, pcId?: string) {
-    syncPreferences();
-    savePreferences({ ...preferencesRef.current, destination });
-    if (pcId) {
-      if (remoteRef.current) remoteRef.current.choosePreferred(pcId);
-      else {
-        pendingRemotePreferredRef.current = pcId;
-        setRemoteActive(true);
-      }
-    }
-  }
-
-  function loadPcs() {
-    if (!hasRemoteSession()) return;
-    if (remoteRef.current) remoteRef.current.refresh();
-    else {
-      pendingRemoteRefreshRef.current = true;
-      setRemoteActive(true);
-    }
-  }
-
   function rememberDevice(deviceId: string | null) {
     setSelectedDeviceId(deviceId);
-    storeSession(selectedDeviceStorageKey, deviceId);
+    store("sessionStorage", selectedDeviceStorageKey, deviceId);
   }
 
   /** Drops the MyJDownloader session here, whatever the API answers. */
   async function dropMyJd(error: string | null) {
-    const client = await loadDownloadClient();
-    await client.disconnectMyJd().catch(() => undefined);
+    await disconnectMyJd().catch(() => undefined);
     setMyJdConnected(false);
     setDevices([]);
     setDeviceError(error);
   }
 
   async function refreshDevices(keepError = false) {
-    const client = await loadDownloadClient();
-    if (!client.isMyJdConnected()) {
+    if (!isMyJdConnected()) {
       setMyJdConnected(false);
       setDevices([]);
       return;
@@ -747,7 +605,7 @@ export function DownloadRuntime({
     setDevicesLoading(true);
     if (!keepError) setDeviceError(null);
     try {
-      setDevices(await client.listMyJdDevices());
+      setDevices(await listMyJdDevices());
       setMyJdConnected(true);
     } catch (error) {
       await dropMyJd(describeMyJdError(error));
@@ -761,14 +619,9 @@ export function DownloadRuntime({
     error?: string,
   ) {
     setDeviceError(error ?? null);
+    setMyJdConnected(isMyJdConnected());
     showDrawer({ mode: "devices", ...target });
-    void loadDownloadClient()
-      .then((client) => {
-        const connected = client.isMyJdConnected();
-        setMyJdConnected(connected);
-        if (connected) void refreshDevices(Boolean(error));
-      })
-      .catch(() => {});
+    if (isMyJdConnected()) void refreshDevices(Boolean(error));
   }
 
   function requestDevice(activityId: string, error?: string) {
@@ -808,12 +661,9 @@ export function DownloadRuntime({
     if (destination === "COPY") {
       // A closed toast hid the work; it didn't allow overwriting the
       // clipboard unannounced. The links wait for an explicit copy.
-      if (dismissedIdsRef.current.has(id)) {
+      if (dismissedIdsRef.current.has(id))
         updateActivity(id, { status: "ready" });
-        return;
-      }
-      const client = cachedDownloadClient ?? (await loadDownloadClient());
-      if (await client.copyLinks(urls)) completeDelivery(activity, "COPY");
+      else if (await copyLinks(urls)) completeDelivery(activity, "COPY");
       else
         updateActivity(id, {
           status: "ready",
@@ -823,20 +673,12 @@ export function DownloadRuntime({
       return;
     }
 
-    deliveringRef.current.add(id);
-    let client: DownloadClientModule;
-    try {
-      client = cachedDownloadClient ?? (await loadDownloadClient());
-    } catch {
-      deliveringRef.current.delete(id);
-      return;
-    }
     const device = deviceId ?? selectedDeviceIdRef.current;
-    if (destination === "MYJD" && (!device || !client.isMyJdConnected())) {
-      deliveringRef.current.delete(id);
+    if (destination === "MYJD" && (!device || !isMyJdConnected())) {
       requestDevice(id);
       return;
     }
+    deliveringRef.current.add(id);
     updateActivity(id, {
       status: "sending",
       deliveryAttempted: true,
@@ -846,8 +688,8 @@ export function DownloadRuntime({
     });
     try {
       await (destination === "MYJD" && device
-        ? client.sendToMyJd(device, activity.packageName, urls)
-        : client.sendToClickNLoad(activity.packageName, urls));
+        ? sendToMyJd(device, activity.packageName, urls)
+        : sendToClickNLoad(activity.packageName, urls));
     } catch (error) {
       if (destination === "MYJD") {
         if (deviceProfileRef.current === "portable") rememberDevice(null);
@@ -956,6 +798,8 @@ export function DownloadRuntime({
         const retryAfter =
           error instanceof ApiResponseError ? (error.retryAfterMs ?? 0) : 0;
         if (status === 429) {
+          // Rate limited: the job keeps running on the API. Wait as asked
+          // and keep showing progress, not a lost connection.
           const current = findIn(activitiesRef.current, id);
           if (current?.reconnecting)
             updateActivity(id, { reconnecting: false });
@@ -990,8 +834,11 @@ export function DownloadRuntime({
       isJob: requiresBackgroundJob(next),
     });
     const { id } = activity;
+    // One Idempotency-Key per user action: a retry of the same action
+    // reuses it, so the API returns the job it may already have created.
     let idempotencyKey = options.idempotencyKey ?? crypto.randomUUID();
     let jobRequest: string | null = null;
+    // One controller serves the user's Cancel and the 25 s deadline.
     const controller = new AbortController();
     const { signal } = controller;
     const deadline = window.setTimeout(
@@ -1010,6 +857,8 @@ export function DownloadRuntime({
         const response = await postJob(next.slug, body, idempotencyKey, {
           signal,
         }).catch((error: unknown) => {
+          // 409/422: the key is spent (too many repeats) or belongs to a
+          // different body (preferences changed). This is a new attempt.
           if (
             !(error instanceof ApiResponseError) ||
             (error.status !== 409 && error.status !== 422)
@@ -1045,6 +894,7 @@ export function DownloadRuntime({
     } catch (error) {
       abortersRef.current.delete(id);
       const cancelled = signal.aborted && signal.reason === "user-cancel";
+      // The job POST may have reached the API anyway: cancel that job.
       if (jobRequest && (cancelled || error instanceof ApiTimeoutError))
         void cancelAbandonedJob(next.slug, jobRequest, idempotencyKey);
       if (cancelled) {
@@ -1055,6 +905,7 @@ export function DownloadRuntime({
       updateActivity(id, {
         status: "error",
         retryable: !tooLarge && retryable(error),
+        // Unknown outcome: "Reintentar" repeats the same job request.
         retryKey:
           jobRequest && outcomeUnknown(error) ? idempotencyKey : undefined,
         failure: tooLarge
@@ -1075,8 +926,7 @@ export function DownloadRuntime({
   ) {
     setDevicesLoading(true);
     try {
-      const client = await loadDownloadClient();
-      const available = await client.listMyJdDevices();
+      const available = await listMyJdDevices();
       setDevices(available);
       if (available.some((device) => device.id === deviceId)) {
         void startOperation(next, {
@@ -1101,40 +951,24 @@ export function DownloadRuntime({
 
   function dispatchDownload(next: DownloadRequest) {
     if (preferencesRef.current.destination === "DESKTOP") {
-      if (remoteRef.current) remoteRef.current.start(next, openSettings);
-      else {
-        pendingRemoteStartRef.current = {
-          request: next,
-          needDestination: openSettings,
-        };
-        setRemoteActive(true);
-      }
+      remote.start(next, openSettings);
       return;
     }
-    void loadDownloadClient()
-      .then((client) => {
-        const plan = planDownloadDispatch({
-          profile: deviceProfileRef.current,
-          storedDestination: preferencesRef.current.destination,
-          myJdConnected: client.isMyJdConnected(),
-          selectedDeviceId: selectedDeviceIdRef.current,
-        });
-        if (plan.action === "configure-myjd")
-          showDevicePanel({ request: next });
-        else if (plan.preferredDeviceId)
-          void preparePortableDownload(next, plan.preferredDeviceId);
-        else void startOperation(next, { destination: plan.destination });
-      })
-      .catch(() => {
-        toast.danger("No se pudo iniciar la descarga", {
-          description: "Comprueba tu conexión e inténtalo de nuevo.",
-        });
-      });
+    const plan = planDownloadDispatch({
+      profile: deviceProfileRef.current,
+      storedDestination: preferencesRef.current.destination,
+      myJdConnected: isMyJdConnected(),
+      selectedDeviceId: selectedDeviceIdRef.current,
+    });
+    if (plan.action === "configure-myjd") showDevicePanel({ request: next });
+    // Only a phone sending to MyJDownloader checks its remembered device.
+    else if (plan.preferredDeviceId)
+      void preparePortableDownload(next, plan.preferredDeviceId);
+    else void startOperation(next, { destination: plan.destination });
   }
 
   function openDownload(next: DownloadRequest) {
     syncPreferences();
-    preloadDownloadDrawer();
     const running = activitiesRef.current.find(
       (activity) =>
         preferencesRef.current.destination !== "DESKTOP" &&
@@ -1184,8 +1018,12 @@ export function DownloadRuntime({
         });
         return;
       }
+      // Only a job still being resolved can be cancelled. If it finished
+      // first, the API returns its final status unchanged: its links are
+      // (being) delivered, so the cancel changes nothing here.
       const stillPolling = current.status === "processing";
       updateActivity(id, { cancelling: false }, stillPolling);
+      // Pick up the final state now instead of at the next poll.
       if (stillPolling && current.receipt) void pollJob(id, current.receipt);
     } catch (error) {
       const current = findIn(activitiesRef.current, id);
@@ -1236,6 +1074,8 @@ export function DownloadRuntime({
     );
   }
 
+  /** Records links copied outside deliver (a toast or panel button), also
+   *  those a JDownloader could not take. */
   function markCopied(id: string) {
     const activity = findIn(activitiesRef.current, id);
     if (
@@ -1250,8 +1090,7 @@ export function DownloadRuntime({
     const episodes = activity ? deliverableEpisodes(activity, "COPY") : [];
     const urls = collectUrls(episodes);
     if (!activity || !urls.length) return;
-    const client = cachedDownloadClient ?? (await loadDownloadClient());
-    if (!(await client.copyLinks(urls))) return showLinks(id);
+    if (!(await copyLinks(urls))) return showLinks(id);
     if (unfinishedStatuses.has(activity.status) || activity.noLinks) {
       markCopied(id);
       if (drawerOpenRef.current && panelRef.current.activityId === id)
@@ -1271,9 +1110,6 @@ export function DownloadRuntime({
   }
 
   function resolveEpisodeLinks(request: DownloadRequest) {
-    // Warm up download-client so a subsequent copyEpisodeLinks stays inside
-    // the user's click gesture.
-    void loadDownloadClient().catch(() => {});
     const snapshot = preferencesRef.current;
     const key = episodeLinksKey(request, snapshot);
     const cache = episodeLinksRef.current;
@@ -1282,6 +1118,8 @@ export function DownloadRuntime({
     const forget = () => {
       if (cache.get(key) === entry) cache.delete(key);
     };
+    // A failed lookup shows as the episode's toast, offering the usual
+    // retry (a full copy) or, without links, the preferences.
     const fail = (changes: Partial<Activity>) => {
       forget();
       if (claimKey(requestKey(request)))
@@ -1339,6 +1177,7 @@ export function DownloadRuntime({
       provider,
     });
     replaceActivities([activity, ...activitiesRef.current]);
+    // Synchronous up to the clipboard write: still inside the user's press.
     void deliver(activity.id);
   }
 
@@ -1389,8 +1228,7 @@ export function DownloadRuntime({
     setDeviceError(null);
     setConnecting(true);
     try {
-      const client = await loadDownloadClient();
-      setDevices(await client.connectMyJd(email, password));
+      setDevices(await connectMyJd(email, password));
       setMyJdConnected(true);
     } catch (error) {
       await dropMyJd(describeMyJdError(error));
@@ -1432,6 +1270,7 @@ export function DownloadRuntime({
     }
     if (!activityId) return;
     updateActivity(activityId, { destination }, false);
+    // Copy first (still inside the click) and let the result close it.
     if (destination === "COPY") return void copyActivityLinks(activityId);
     closeDrawer();
     void deliver(activityId);
@@ -1442,10 +1281,12 @@ export function DownloadRuntime({
     rememberDevice(null);
   }
 
-  const restoreJobs = useEffectEvent(() => {
-    const session = sessionStorageSafe();
+  // Browser-only state (MyJDownloader session) and the jobs a reload
+  // interrupted.
+  const restoreSession = useEffectEvent(() => {
+    const session = webStorage("sessionStorage");
     setSelectedDeviceId(session?.getItem(selectedDeviceStorageKey) ?? null);
-    if (hasRemoteSession()) setRemoteActive(true);
+    setMyJdConnected(isMyJdConnected());
     const restored = (session ? loadActiveDownloadJobs(session) : []).map(
       (job) =>
         newActivity(job.request, preferencesRef.current.audio, {
@@ -1470,11 +1311,41 @@ export function DownloadRuntime({
     }
   });
 
+  const actions: DownloadRuntimeActions = {
+    openDownload,
+    openSettings,
+    loadPcs: remote.refresh,
+    choosePc: remote.choosePreferred,
+    cachedEpisodeLinks,
+    resolveEpisodeLinks,
+    copyEpisodeLinks,
+  };
+  const actionsRef = useRef(actions);
+  useLayoutEffect(() => {
+    actionsRef.current = actions;
+  });
+  const ready = useEffectEvent(() =>
+    onReady({
+      openDownload: (request) => actionsRef.current.openDownload(request),
+      openSettings: () => actionsRef.current.openSettings(),
+      loadPcs: () => actionsRef.current.loadPcs(),
+      choosePc: (id) => actionsRef.current.choosePc(id),
+      cachedEpisodeLinks: (request) =>
+        actionsRef.current.cachedEpisodeLinks(request),
+      resolveEpisodeLinks: (request) =>
+        actionsRef.current.resolveEpisodeLinks(request),
+      copyEpisodeLinks: (...args) =>
+        actionsRef.current.copyEpisodeLinks(...args),
+    }),
+  );
+
   useLayoutEffect(() => {
     mountedRef.current = true;
     let active = true;
     queueMicrotask(() => {
-      if (active) restoreJobs();
+      if (!active) return;
+      restoreSession();
+      ready();
     });
     const polls = pollsRef.current;
     const aborters = abortersRef.current;
@@ -1492,39 +1363,6 @@ export function DownloadRuntime({
     };
   }, []);
 
-  const latestActionsRef = useRef<DownloadRuntimeActions>({
-    openDownload,
-    openSettings,
-    chooseDestination,
-    loadPcs,
-    resolveEpisodeLinks,
-    copyEpisodeLinks,
-  });
-  useLayoutEffect(() => {
-    latestActionsRef.current = {
-      openDownload,
-      openSettings,
-      chooseDestination,
-      loadPcs,
-      resolveEpisodeLinks,
-      copyEpisodeLinks,
-    };
-  });
-
-  useLayoutEffect(() => {
-    onRegister({
-      openDownload: (req) => latestActionsRef.current.openDownload(req),
-      openSettings: () => latestActionsRef.current.openSettings(),
-      chooseDestination: (dest, pcId) =>
-        latestActionsRef.current.chooseDestination(dest, pcId),
-      loadPcs: () => latestActionsRef.current.loadPcs(),
-      resolveEpisodeLinks: (req) =>
-        latestActionsRef.current.resolveEpisodeLinks(req),
-      copyEpisodeLinks: (req, links, provider) =>
-        latestActionsRef.current.copyEpisodeLinks(req, links, provider),
-    });
-  }, [onRegister]);
-
   function getRequestStatus(request: DownloadRequest) {
     const key = requestKey(request);
     if (
@@ -1536,6 +1374,24 @@ export function DownloadRuntime({
       return "sending";
     return activities.find((activity) => activity.key === key)?.status;
   }
+
+  const state = useEffectEvent(() =>
+    onState({ getRequestStatus, pcTarget: remote.target, pcs: remote.devices }),
+  );
+  const { id: pcId, name: pcName } = remote.target ?? {};
+  // Before paint: a button never shows idle between its press and its status.
+  useLayoutEffect(
+    () => state(),
+    [
+      activities,
+      preferences.destination,
+      remote.busy,
+      remote.download,
+      remote.devices,
+      pcId,
+      pcName,
+    ],
+  );
 
   const portable = deviceProfile === "portable";
   const effectiveDestination = getEffectiveDestination(
@@ -1554,272 +1410,178 @@ export function DownloadRuntime({
       ),
     };
 
-  const settingsPending =
-    drawerLoaded &&
-    !drawerReady &&
-    !drawerErrored &&
-    drawer.isOpen &&
-    panel.mode === "settings";
-
-  const pendingActivities = activities.filter(
-    (activity) =>
-      dismissedIds.has(activity.id) && unfinishedStatuses.has(activity.status),
+  return (
+    <>
+      <RemoteDownloadDrawer remote={remote} openPreferences={openSettings} />
+      {dockButtons &&
+        createPortal(
+          <>
+            <PendingDownloads
+              pending={activities.filter(
+                (activity) =>
+                  dismissedIds.has(activity.id) &&
+                  unfinishedStatuses.has(activity.status),
+              )}
+              portable={portable}
+              onReopen={reopenDismissed}
+            />
+            {remotePending && (
+              <RemotePendingButton remote={remote} request={remotePending} />
+            )}
+          </>,
+          dockButtons,
+        )}
+      {confirmation && (
+        <AlertDialog.Backdrop
+          isOpen={confirmDialog.isOpen}
+          onOpenChange={confirmDialog.setOpen}
+          isDismissable
+          isKeyboardDismissDisabled={false}
+        >
+          <AlertDialog.Container size="sm">
+            <AlertDialog.Dialog>
+              <AlertDialog.Header>
+                <AlertDialog.Icon status="accent">
+                  <Download aria-hidden="true" />
+                </AlertDialog.Icon>
+                <AlertDialog.Heading>
+                  {confirmation.heading}
+                </AlertDialog.Heading>
+              </AlertDialog.Header>
+              <AlertDialog.Body>
+                <p>{confirmation.body}</p>
+              </AlertDialog.Body>
+              <AlertDialog.Footer>
+                <Button slot="close" variant="tertiary">
+                  Cancelar
+                </Button>
+                <Button
+                  slot="close"
+                  onPress={() => dispatchDownload(confirmation.request)}
+                >
+                  Descargar
+                </Button>
+              </AlertDialog.Footer>
+            </AlertDialog.Dialog>
+          </AlertDialog.Container>
+        </AlertDialog.Backdrop>
+      )}
+      <DesktopPromoModal
+        isOpen={desktopPromoDialog.isOpen}
+        onOpenChange={desktopPromoDialog.setOpen}
+      />
+      <DownloadDrawer
+        state={drawer}
+        title={
+          panel.mode === "settings"
+            ? "Preferencias de descarga"
+            : panel.mode === "links"
+              ? "Enlaces de descarga"
+              : myJdConnected
+                ? "Elegir dispositivo"
+                : "Conectar MyJDownloader"
+        }
+        summary={
+          targetRequest
+            ? describeRequest(targetRequest) +
+              (panel.mode === "links" && target
+                ? ` · ${describeLinks(deliverableEpisodes(target))}`
+                : "")
+            : null
+        }
+        content={
+          panel.mode === "settings"
+            ? {
+                mode: "settings",
+                props: {
+                  preferences,
+                  savePreferences,
+                  portable,
+                  effectiveDestination,
+                  selectedDeviceName:
+                    devices.find((device) => device.id === selectedDeviceId)
+                      ?.name ??
+                    (selectedDeviceId ? "Dispositivo recordado" : null),
+                  myJdConnected,
+                  openDeviceSettings: () => showDevicePanel({}),
+                  remote: {
+                    ...remote,
+                    view: (id) => {
+                      closeDrawer();
+                      remote.view(id);
+                    },
+                  },
+                },
+              }
+            : panel.mode === "links"
+              ? {
+                  mode: "links",
+                  props: {
+                    urls: target
+                      ? collectUrls(deliverableEpisodes(target, "COPY"))
+                      : [],
+                    onCopied: () => target && markCopied(target.id),
+                  },
+                }
+              : {
+                  mode: "devices",
+                  props: {
+                    portable,
+                    connected: myJdConnected,
+                    connecting,
+                    devices,
+                    devicesLoading,
+                    deviceError,
+                    hasTarget: Boolean(targetRequest),
+                    deliveryPending: target?.status === "sending",
+                    onConnect: (email, password) =>
+                      void connect(email, password),
+                    onRefresh: () => void refreshDevices(),
+                    onReset: () => void resetMyJd(),
+                    onSelectDevice: sendDevice,
+                    onCopyInstead: () => chooseAlternative("COPY"),
+                    onUseClickNLoad: () => chooseAlternative("CNL"),
+                  },
+                }
+        }
+      />
+    </>
   );
-  const firstPending = pendingActivities[0];
-  const pendingCountLabel = plural(
-    pendingActivities.length,
+}
+
+/** The dock's way back to downloads whose toast was closed. */
+function PendingDownloads({
+  pending,
+  portable,
+  onReopen,
+}: {
+  pending: Activity[];
+  portable: boolean;
+  onReopen: (id: string) => void;
+}) {
+  const first = pending[0];
+  if (!first) return null;
+  const count = plural(
+    pending.length,
     "descarga pendiente",
     "descargas pendientes",
   );
-  const dockButtons =
-    firstPending || remoteHost?.pendingButton ? (
-      <>
-        {firstPending && (
-          <Button
-            variant="secondary"
-            className="pointer-events-auto max-w-full"
-            onPress={() => reopenDismissed(firstPending.id)}
-            aria-label={
-              pendingActivities.length === 1
-                ? `Mostrar descarga: ${describeRequest(firstPending.request)}`
-                : `Mostrar ${pendingCountLabel}`
-            }
-          >
-            <DockIcon activity={firstPending} />
-            <span className="min-w-0 truncate">
-              {pendingActivities.length > 1
-                ? pendingCountLabel
-                : dockLabel(firstPending, portable)}
-            </span>
-          </Button>
-        )}
-        {remoteHost?.pendingButton}
-      </>
-    ) : null;
-
-  const remoteTargetId = remote.target?.id ?? null;
-  const remoteTargetName = remote.target?.name ?? null;
-  const pcTarget = useMemo(
-    () =>
-      remoteTargetId !== null && remoteTargetName !== null
-        ? { id: remoteTargetId, name: remoteTargetName }
-        : null,
-    [remoteTargetId, remoteTargetName],
-  );
-
-  const remotePendingRequest = remote.requests.find(
-    (r) => r.status === "pending",
-  );
-  const remotePendingKey = remotePendingRequest
-    ? `${remotePendingRequest.id}:${remotePendingRequest.status}`
-    : null;
-
-  useEffect(() => {
-    onSnapshot({
-      getRequestStatus,
-      cachedEpisodeLinks,
-      settingsPending,
-      pcTarget,
-      pcs: remote.devices,
-      dockButtons,
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    onSnapshot,
-    activities,
-    dismissedIds,
-    preferences,
-    portable,
-    settingsPending,
-    pcTarget,
-    remote.devices,
-    remote.busy,
-    remote.download,
-    remotePendingKey,
-  ]);
-
   return (
-    <>
-      {remoteActive && (
-        <LazyOverlayBoundary
-          resetKey={remoteAttempt}
-          onError={(_error, retry) => {
-            pendingRemoteStartRef.current = null;
-            toast.danger("No se pudo conectar con AnimeHub para PC", {
-              description: "Comprueba tu conexión e inténtalo de nuevo.",
-              actionProps: {
-                children: "Reintentar",
-                onPress: () => {
-                  setRemoteAttempt((n) => n + 1);
-                  retry();
-                },
-              },
-            });
-          }}
-        >
-          <RetryableLazy
-            load={loadRemoteDownloadsHostComponent}
-            attempt={remoteAttempt}
-            componentProps={{
-              settingsOpen: drawer.isOpen && panel.mode === "settings",
-              openPreferences: openSettings,
-              onSnapshot: handleRemoteSnapshot,
-            }}
-          />
-        </LazyOverlayBoundary>
-      )}
-      {confirmation && (
-        <LazyOverlayBoundary
-          resetKey={confirmAttempt}
-          onError={(_error, retry) => {
-            const failedRequest = confirmation.request;
-            confirmDialog.close();
-            toast.danger("No se pudo abrir la confirmación", {
-              description: "Comprueba tu conexión e inténtalo de nuevo.",
-              actionProps: {
-                children: "Reintentar",
-                onPress: () => {
-                  setConfirmAttempt((n) => n + 1);
-                  retry();
-                  setConfirmRequest(failedRequest);
-                  confirmDialog.open();
-                },
-              },
-            });
-          }}
-        >
-          <RetryableLazy
-            load={loadDownloadConfirmDialogComponent}
-            attempt={confirmAttempt}
-            componentProps={{
-              isOpen: confirmDialog.isOpen,
-              onOpenChange: confirmDialog.setOpen,
-              heading: confirmation.heading,
-              body: confirmation.body,
-              onConfirm: () => dispatchDownload(confirmation.request),
-            }}
-          />
-        </LazyOverlayBoundary>
-      )}
-      {desktopPromoLoaded && (
-        <LazyOverlayBoundary
-          onError={() => {
-            desktopPromoDialog.close();
-            setDesktopPromoLoaded(false);
-          }}
-        >
-          <RetryableLazy
-            load={loadDesktopPromoModalComponent}
-            attempt={0}
-            componentProps={{
-              isOpen: desktopPromoDialog.isOpen,
-              onOpenChange: desktopPromoDialog.setOpen,
-            }}
-          />
-        </LazyOverlayBoundary>
-      )}
-      {drawerLoaded && (
-        <LazyOverlayBoundary
-          resetKey={drawerAttempt}
-          onError={(_error, retry) => {
-            setDrawerErrored(true);
-            setDrawerReady(false);
-            closeDrawer();
-            toast.danger("No se pudo abrir la ventana", {
-              description: "Comprueba tu conexión e inténtalo de nuevo.",
-              actionProps: {
-                children: "Reintentar",
-                onPress: () => {
-                  setDrawerErrored(false);
-                  setDrawerReady(false);
-                  setDrawerAttempt((n) => n + 1);
-                  retry();
-                  openDrawer();
-                },
-              },
-            });
-          }}
-        >
-          <RetryableLazy
-            load={loadDownloadDrawerComponent}
-            attempt={drawerAttempt}
-            componentProps={{
-              state: drawer,
-              onReady: onDrawerReady,
-              title:
-                panel.mode === "settings"
-                  ? "Preferencias de descarga"
-                  : panel.mode === "links"
-                    ? "Enlaces de descarga"
-                    : myJdConnected
-                      ? "Elegir dispositivo"
-                      : "Conectar MyJDownloader",
-              summary: targetRequest
-                ? describeRequest(targetRequest) +
-                  (panel.mode === "links" && target
-                    ? ` · ${describeLinks(deliverableEpisodes(target))}`
-                    : "")
-                : null,
-              content:
-                panel.mode === "settings"
-                  ? {
-                      mode: "settings",
-                      props: {
-                        preferences,
-                        savePreferences,
-                        portable,
-                        effectiveDestination,
-                        selectedDeviceName:
-                          devices.find(
-                            (device) => device.id === selectedDeviceId,
-                          )?.name ??
-                          (selectedDeviceId ? "Dispositivo recordado" : null),
-                        myJdConnected,
-                        openDeviceSettings: () => showDevicePanel({}),
-                        remote: {
-                          ...remote,
-                          view: (id) => {
-                            closeDrawer();
-                            remote.view(id);
-                          },
-                        },
-                      },
-                    }
-                  : panel.mode === "links"
-                    ? {
-                        mode: "links",
-                        props: {
-                          urls: target
-                            ? collectUrls(deliverableEpisodes(target, "COPY"))
-                            : [],
-                          onCopied: () => target && markCopied(target.id),
-                        },
-                      }
-                    : {
-                        mode: "devices",
-                        props: {
-                          portable,
-                          connected: myJdConnected,
-                          connecting,
-                          devices,
-                          devicesLoading,
-                          deviceError,
-                          hasTarget: Boolean(targetRequest),
-                          deliveryPending: target?.status === "sending",
-                          onConnect: (email, password) =>
-                            void connect(email, password),
-                          onRefresh: () => void refreshDevices(),
-                          onReset: () => void resetMyJd(),
-                          onSelectDevice: sendDevice,
-                          onCopyInstead: () => chooseAlternative("COPY"),
-                          onUseClickNLoad: () => chooseAlternative("CNL"),
-                        },
-                      },
-            }}
-          />
-        </LazyOverlayBoundary>
-      )}
-    </>
+    <Button
+      variant="secondary"
+      className="pointer-events-auto max-w-full"
+      onPress={() => onReopen(first.id)}
+      aria-label={
+        pending.length === 1
+          ? `Mostrar descarga: ${describeRequest(first.request)}`
+          : `Mostrar ${count}`
+      }
+    >
+      <DockIcon activity={first} />
+      <span className="min-w-0 truncate">
+        {pending.length > 1 ? count : dockLabel(first, portable)}
+      </span>
+    </Button>
   );
 }
 
@@ -1834,17 +1596,17 @@ function dockLabel(activity: Activity, portable: boolean) {
 function DockIcon({ activity }: { activity: Activity }) {
   if (activity.status === "processing" && activity.total > 0) {
     return (
-      <LazyOverlayBoundary fallback={<Download aria-hidden="true" />}>
-        <RetryableLazy
-          load={loadDownloadDockProgressComponent}
-          attempt={0}
-          fallback={<Download aria-hidden="true" />}
-          componentProps={{
-            current: activity.current,
-            total: activity.total,
-          }}
-        />
-      </LazyOverlayBoundary>
+      <ProgressCircle
+        aria-label="Progreso"
+        value={activity.current}
+        maxValue={activity.total}
+        size="sm"
+      >
+        <ProgressCircle.Track>
+          <ProgressCircle.TrackCircle />
+          <ProgressCircle.FillCircle />
+        </ProgressCircle.Track>
+      </ProgressCircle>
     );
   }
   return <Download aria-hidden="true" />;

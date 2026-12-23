@@ -8,8 +8,8 @@ import {
   describeLinks,
   formatEpisodeRanges,
   requestEpisodeCount,
-  requestKey,
 } from "./download-copy";
+import { requestKey } from "./download-types";
 
 const episode = (episodeNumber: number, links = 1, audio = "SUB" as const) => ({
   episodeNumber,

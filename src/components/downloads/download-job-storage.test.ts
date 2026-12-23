@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  activeDownloadJobsStorageKey,
   loadActiveDownloadJobs,
   saveActiveDownloadJobs,
   type PersistedDownloadJob,
 } from "./download-job-storage";
+import { activeDownloadJobsStorageKey } from "./download-types";
 
 class MemoryStorage {
   private readonly values = new Map<string, string>();

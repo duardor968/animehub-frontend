@@ -28,7 +28,6 @@ import {
 import { getDeviceProfile } from "./device-profile";
 import { ClickNLoadError } from "./download-errors";
 import {
-  activeDownloadJobsStorageKey,
   saveActiveDownloadJobs,
   type PersistedDownloadJob,
 } from "./download-job-storage";
@@ -37,8 +36,12 @@ import {
   DownloadProvider,
   jobPollInterval,
   useDownloads,
+  type EpisodeLinks,
 } from "./download-provider";
-import type { DownloadRequest } from "./download-types";
+import {
+  activeDownloadJobsStorageKey,
+  type DownloadRequest,
+} from "./download-types";
 
 vi.mock("@/lib/api/client", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/api/client")>();
@@ -54,6 +57,18 @@ vi.mock("./download-client", () => ({
   sendToClickNLoad: vi.fn(async () => undefined),
   sendToMyJd: vi.fn(),
 }));
+
+// The downloads' code, which a test can hold back or make fail to load.
+const code = vi.hoisted(() => ({ load: () => Promise.resolve() }));
+vi.mock("./download-runtime", async (importOriginal) => {
+  const original = await importOriginal<typeof import("./download-runtime")>();
+  return {
+    // import().then((module) => module.DownloadRuntime) waits for this.
+    get DownloadRuntime() {
+      return code.load().then(() => original.DownloadRuntime);
+    },
+  };
+});
 
 vi.mock("./device-profile", async (importOriginal) => {
   const original = await importOriginal<typeof import("./device-profile")>();
@@ -99,6 +114,7 @@ beforeEach(() => {
   vi.mocked(copyLinks).mockResolvedValue(true);
   vi.mocked(sendToClickNLoad).mockResolvedValue(undefined);
   vi.mocked(sendToMyJd).mockResolvedValue(undefined);
+  code.load = () => Promise.resolve();
 });
 
 const range: DownloadRequest = {
@@ -177,6 +193,16 @@ function preferCopy(providers = ["MEGA", "PIXELDRAIN"]) {
     "animehub.download-preferences",
     JSON.stringify({ audio: "SUB", providers, destination: "COPY" }),
   );
+}
+
+/** An episode's links, once the downloads' code (loaded on demand) has them. */
+async function lookUp(request: DownloadRequest) {
+  const found = vi.fn<(links: EpisodeLinks | null) => void>();
+  act(() => {
+    void controls.downloads().resolveEpisodeLinks(request).then(found);
+  });
+  await waitFor(() => expect(found).toHaveBeenCalled());
+  return found.mock.calls[0][0];
 }
 
 function renderProvider() {
@@ -1142,17 +1168,10 @@ describe("DownloadProvider episode links", () => {
     renderProvider();
     await act(async () => undefined);
 
-    let links: Awaited<
-      ReturnType<ReturnType<typeof useDownloads>["resolveEpisodeLinks"]>
-    > = null;
-    await act(async () => {
-      links = await controls.downloads().resolveEpisodeLinks(episodeFive);
-    });
+    const links = await lookUp(episodeFive);
     expect(links).not.toBeNull();
     expect(controls.downloads().cachedEpisodeLinks(episodeFive)).toEqual(links);
-    await act(async () => {
-      await controls.downloads().resolveEpisodeLinks(episodeFive);
-    });
+    await lookUp(episodeFive);
     expect(apiFetch).toHaveBeenCalledTimes(1);
     expect(
       JSON.parse(String(vi.mocked(apiFetch).mock.calls[0][1]?.body)),
@@ -1198,15 +1217,115 @@ describe("DownloadProvider episode links", () => {
     renderProvider();
     await act(async () => undefined);
 
-    let links: unknown;
-    await act(async () => {
-      links = await controls.downloads().resolveEpisodeLinks(episodeFive);
-    });
-
-    expect(links).toBeNull();
+    expect(await lookUp(episodeFive)).toBeNull();
     expect(await screen.findByText("No hay enlaces disponibles")).toBeVisible();
     expect(
       controls.downloads().cachedEpisodeLinks(episodeFive),
     ).toBeUndefined();
+  });
+});
+
+describe("DownloadProvider code on demand", () => {
+  const episode: DownloadRequest = {
+    slug: "otome",
+    title: "Otome",
+    episodeNumbers: [3],
+  };
+  const resolved = {
+    data: {
+      packageName: "Otome",
+      episodes: [
+        {
+          episodeNumber: 3,
+          audio: "SUB",
+          links: [{ provider: "MEGA", url: "https://example.com/3" }],
+          errorCode: null,
+        },
+      ],
+    },
+  };
+  const offline = () => Promise.reject(new Error("ChunkLoadError"));
+
+  it("shows the pressed button as pending while the code loads", async () => {
+    let arrive = () => {};
+    const loaded = new Promise<void>((resolve) => (arrive = resolve));
+    code.load = () => loaded;
+    vi.mocked(apiFetch).mockReturnValue(new Promise(() => {}));
+    renderProvider();
+    act(() => controls.openDownload(episode));
+    expect(controls.getRequestStatus(episode)).toBe("resolving");
+    expect(
+      controls.getRequestStatus({ ...episode, episodeNumbers: [4] }),
+    ).toBeUndefined();
+    expect(apiFetch).not.toHaveBeenCalled();
+
+    await act(async () => arrive());
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(1));
+    expect(controls.getRequestStatus(episode)).toBe("resolving");
+  });
+
+  it("downloads on «Reintentar» what was pressed when the code failed", async () => {
+    code.load = offline;
+    vi.mocked(apiFetch).mockResolvedValue(resolved);
+    renderProvider();
+    act(() => {
+      controls.openDownload(episode);
+      controls.openDownload({ ...episode, episodeNumbers: [4] });
+    });
+    expect(
+      await screen.findByText("No se pudo iniciar la descarga"),
+    ).toBeVisible();
+    expect(controls.getRequestStatus(episode)).toBeUndefined();
+    expect(apiFetch).not.toHaveBeenCalled();
+
+    code.load = () => Promise.resolve();
+    fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    await waitFor(() => expect(sendToClickNLoad).toHaveBeenCalledTimes(2));
+  });
+
+  it("copies on «Reintentar» when the copy menu's lookup found no code", async () => {
+    preferCopy();
+    code.load = offline;
+    vi.mocked(apiFetch).mockResolvedValue(resolved);
+    renderProvider();
+    expect(await lookUp(episode)).toBeNull();
+    code.load = () => Promise.resolve();
+    fireEvent.click(await screen.findByRole("button", { name: "Reintentar" }));
+    await waitFor(() =>
+      expect(copyLinks).toHaveBeenCalledWith(["https://example.com/3"]),
+    );
+  });
+
+  it("opens the preferences on «Reintentar» when they could not load", async () => {
+    code.load = offline;
+    renderProvider();
+    act(() => controls.downloads().openSettings());
+    expect(controls.downloads().settingsPending).toBe(true);
+    expect(
+      await screen.findByText("No se pudieron abrir las preferencias"),
+    ).toBeVisible();
+    expect(controls.downloads().settingsPending).toBe(false);
+
+    code.load = () => Promise.resolve();
+    fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(
+      await screen.findByRole("dialog", { name: "Preferencias de descarga" }),
+    ).toBeVisible();
+  });
+
+  it("leaves the code out with only saved preferences, not with a job left", async () => {
+    const load = vi.fn(() => Promise.resolve());
+    code.load = load;
+    preferCopy();
+    const { unmount } = renderProvider();
+    await act(async () => {});
+    expect(controls.downloads().preferences.destination).toBe("COPY");
+    expect(load).not.toHaveBeenCalled();
+    unmount();
+
+    vi.mocked(apiFetch).mockResolvedValue(jobData({ status: "RUNNING" }));
+    persist();
+    renderProvider();
+    await waitFor(() => expect(load).toHaveBeenCalled());
   });
 });

@@ -12,15 +12,14 @@ import {
   Tooltip,
   Typography,
 } from "@heroui/react";
-import { Check, Copy, Download, Square } from "lucide-react";
-import dynamic from "next/dynamic";
+import { Check, ChevronDown, Copy, Download, Square, X } from "lucide-react";
 import {
-  memo,
   useCallback,
   useEffect,
   useRef,
   useState,
   type KeyboardEvent,
+  type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -33,6 +32,7 @@ import { siteUrl } from "@/lib/site";
 import { AnimeImage } from "../anime-image";
 import { ButtonLink } from "../button-link";
 import { EmptyState } from "../empty-state";
+import { LazyComponent } from "../lazy-component";
 import {
   MediaCard,
   MediaCardBody,
@@ -43,17 +43,12 @@ import { Pagination } from "../pagination";
 import { MAX_JOB_EPISODES, useDownloads } from "../downloads/download-provider";
 import { EpisodeDownloadButton } from "../downloads/episode-download-button";
 import { describeApiError } from "../downloads/download-errors";
-import { LazyOverlayBoundary } from "../downloads/lazy-overlay-boundary";
 import {
   activeStatuses,
+  destinationOptions,
   type DownloadActivityStatus,
   type DownloadRequest,
 } from "../downloads/download-types";
-
-const SelectionBar = dynamic(
-  () => import("./episode-selection-bar").then((module) => module.SelectionBar),
-  { ssr: false },
-);
 import {
   animePagePath,
   EPISODE_PAGE_SIZE,
@@ -262,13 +257,11 @@ export function EpisodeBrowser({
         }
         return true;
       } catch (error) {
-        if (sequence === requestSeq.current) {
-          const described = describeApiError(error);
+        if (sequence === requestSeq.current)
           setPageError({
             page: target,
-            message: `${described.title}. ${described.detail}`,
+            message: describeApiError(error).detail,
           });
-        }
         return false;
       } finally {
         if (sequence === requestSeq.current) setLoadingPage(null);
@@ -291,10 +284,10 @@ export function EpisodeBrowser({
       );
   }
 
-  // Keep canonical and og:url pinned to the clean anime URL across client-side
-  // episode pagination and sort changes.
+  // pushState and popstate retain Next's original metadata. Follow the page
+  // that actually loaded, including when Back restores an older router tree.
   useEffect(() => {
-    const url = `${siteUrl}/anime/${slug}`;
+    const url = `${siteUrl}${animePagePath(slug, page)}`;
     const canonical = document.querySelector<HTMLLinkElement>(
       'link[rel="canonical"]',
     );
@@ -303,9 +296,9 @@ export function EpisodeBrowser({
     );
     if (canonical) canonical.href = url;
     if (openGraphUrl) openGraphUrl.content = url;
-  }, [slug]);
+  }, [slug, page]);
 
-  // A fresh load streams the page in behind its skeleton (loading.tsx), and
+  // A navigation streams the page in behind its skeleton, and
   // the browser may look for #episodios or #episodio-N before it is shown.
   // Go there now, unless the reader already scrolled.
   useEffect(() => {
@@ -598,23 +591,21 @@ export function EpisodeBrowser({
       {barCount > 0 &&
         dockSlot &&
         createPortal(
-          <LazyOverlayBoundary>
-            <SelectionBar
-              count={barCount}
-              copying={copying}
-              exiting={selected.length === 0}
-              onExited={() => setBarCount(0)}
-              busy={isBusy(getRequestStatus(selectionRequest))}
-              onDownload={downloadSelection}
-              onClear={() => {
-                setSelected([]);
-                // The bar turns inert as it leaves: keep the focus on the list.
-                toolbarRef.current
-                  ?.querySelector<HTMLInputElement>('input[type="checkbox"]')
-                  ?.focus({ preventScroll: true });
-              }}
-            />
-          </LazyOverlayBoundary>,
+          <SelectionBar
+            count={barCount}
+            copying={copying}
+            exiting={selected.length === 0}
+            onExited={() => setBarCount(0)}
+            busy={isBusy(getRequestStatus(selectionRequest))}
+            onDownload={downloadSelection}
+            onClear={() => {
+              setSelected([]);
+              // The bar turns inert as it leaves: keep the focus on the list.
+              toolbarRef.current
+                ?.querySelector<HTMLInputElement>('input[type="checkbox"]')
+                ?.focus({ preventScroll: true });
+            }}
+          />,
           dockSlot,
         )}
     </section>
@@ -634,7 +625,7 @@ const growOnReveal =
  * (thumbnail, number, selection and download) where the selection label
  * fills the row as its touch target.
  */
-const EpisodeItem = memo(function EpisodeItem({
+function EpisodeItem({
   episode,
   slug,
   title,
@@ -712,7 +703,112 @@ const EpisodeItem = memo(function EpisodeItem({
       </MediaCard>
     </li>
   );
-});
+}
+
+// The menu's code (Dropdown) loads once something is selected.
+const loadDestinationMenu = () =>
+  import("./destination-menu").then((module) => module.DestinationMenu);
+
+const destinationLabel = (id: string) =>
+  destinationOptions.find((option) => option.id === id)?.label ?? id;
+
+/** Where the selection goes. Until its menu loads, or if it can't, the same
+ *  button opens the preferences, where the destination also changes. */
+function DestinationButton({
+  anchorRef,
+}: {
+  anchorRef: RefObject<HTMLDivElement | null>;
+}) {
+  const { destination, pcTarget, openSettings } = useDownloads();
+  const current =
+    destination === "DESKTOP"
+      ? pcTarget
+        ? `PC · ${pcTarget.name}`
+        : "AnimeHub para PC"
+      : destinationLabel(destination);
+  const button = (
+    <Button
+      size="sm"
+      variant="tertiary"
+      aria-label={`Destino: ${current}`}
+      className="max-w-full"
+      onPress={openSettings}
+    >
+      <span className="min-w-0 truncate">{current}</span>
+      <ChevronDown aria-hidden="true" />
+    </Button>
+  );
+  return (
+    <LazyComponent
+      load={loadDestinationMenu}
+      props={{ current, anchorRef }}
+      fallback={button}
+    />
+  );
+}
+
+function SelectionBar({
+  count,
+  copying,
+  exiting,
+  onExited,
+  busy,
+  onDownload,
+  onClear,
+}: {
+  count: number;
+  copying: boolean;
+  /** The selection was emptied: the bar slides out, then `onExited`. */
+  exiting: boolean;
+  onExited: () => void;
+  busy: boolean;
+  onDownload: () => void;
+  onClear: () => void;
+}) {
+  const tooLarge = count > MAX_JOB_EPISODES;
+  const barRef = useRef<HTMLDivElement>(null);
+  return (
+    <div
+      ref={barRef}
+      className="dock-bar pointer-events-auto flex w-full max-w-md items-center gap-2"
+      data-exiting={exiting || undefined}
+      inert={exiting}
+      onAnimationEnd={(event) => {
+        if (exiting && event.target === event.currentTarget) onExited();
+      }}
+    >
+      <Tooltip delay={300}>
+        <Button
+          isIconOnly
+          variant="ghost"
+          aria-label="Deseleccionar"
+          className="shrink-0"
+          onPress={onClear}
+        >
+          <X aria-hidden="true" />
+        </Button>
+        <Tooltip.Content>Deseleccionar</Tooltip.Content>
+      </Tooltip>
+      <div className="mr-auto flex min-w-0 flex-col items-start">
+        <span className="text-sm text-muted">
+          {tooLarge ? (
+            `Máximo ${formatNumber(MAX_JOB_EPISODES)} por descarga`
+          ) : (
+            <>
+              <strong className="text-foreground">{formatNumber(count)}</strong>{" "}
+              {count === 1 ? "seleccionado" : "seleccionados"}
+            </>
+          )}
+        </span>
+        <DestinationButton anchorRef={barRef} />
+      </div>
+      <Button isDisabled={tooLarge} isPending={busy} onPress={onDownload}>
+        <BusyIcon busy={busy} copying={copying} />
+        {copying ? "Copiar" : "Descargar"}
+      </Button>
+    </div>
+  );
+}
 
 // Spanish writes decimals with a comma ("12,5", as the cards show); a typed
 // dot means the same. Without this, "12.5" would read as 125.

@@ -1,11 +1,11 @@
 "use client";
 
-import { Button, Spinner } from "@heroui/react";
+import { Button, Spinner, Tooltip } from "@heroui/react";
 import { Copy, Download } from "lucide-react";
 import { formatEpisodeNumber } from "@/lib/format";
 import { activeStatuses } from "./download-types";
 import { useDownloads } from "./download-provider";
-import { LazyOverlayBoundary, RetryableLazy } from "./lazy-overlay-boundary";
+import { LazyComponent } from "../lazy-component";
 
 // The radial copy menu (and its react-aria hooks and provider marks) loads
 // only when the viewer uses COPY with multiple providers.
@@ -15,7 +15,7 @@ const loadEpisodeCopyMenu = () =>
 /** An episode's own download button: a copy menu when links go to the
  *  clipboard from several servers, otherwise a download to the chosen
  *  destination (a plain copy with one server, which the menu would only
- *  repeat). The shared tooltip says the action; the accessible name adds the
+ *  repeat). The tooltip says the action; the accessible name adds the
  *  episode and, among several series (`withSeries`), the anime. */
 export function EpisodeDownloadButton({
   slug,
@@ -39,7 +39,6 @@ export function EpisodeDownloadButton({
     preferences,
     getRequestStatus,
     openDownload,
-    actionTooltip,
   } = useDownloads();
   const portable = deviceProfile === "portable";
   const copying = destination === "COPY";
@@ -59,32 +58,13 @@ export function EpisodeDownloadButton({
     ? `${copying ? "de los" : "los"} episodios ${formatEpisodeNumber(from)}–${formatEpisodeNumber(to)}`
     : `${copying ? "del" : "el"} episodio ${formatEpisodeNumber(episodeNumber)}`;
   const label = `${copying ? "Copiar enlaces" : "Descargar"} ${episodes}${withSeries ? ` de ${title}` : ""}`;
-  const hint = copying ? "Copiar enlaces" : "Descargar";
-
-  const plainButton = (
+  const button = (
     <Button
       isIconOnly
       aria-label={label}
       isPending={pending}
       className={`${className} episode-action`}
-      onPress={() => {
-        actionTooltip?.hide();
-        openDownload(request);
-      }}
-      onHoverStart={(event) => {
-        if (!portable && event.target instanceof HTMLElement)
-          actionTooltip?.show(event.target, hint);
-      }}
-      onHoverEnd={() => actionTooltip?.hide()}
-      onFocus={(event) => {
-        if (
-          !portable &&
-          event.currentTarget instanceof HTMLElement &&
-          event.currentTarget.matches(":focus-visible")
-        )
-          actionTooltip?.show(event.currentTarget, hint);
-      }}
-      onBlur={() => actionTooltip?.hide()}
+      onPress={() => openDownload(request)}
     >
       {pending ? (
         <Spinner
@@ -99,24 +79,31 @@ export function EpisodeDownloadButton({
       )}
     </Button>
   );
+  const plainButton = portable ? (
+    button
+  ) : (
+    <Tooltip delay={300}>
+      {button}
+      <Tooltip.Content>
+        {copying ? "Copiar enlaces" : "Descargar"}
+      </Tooltip.Content>
+    </Tooltip>
+  );
 
   if (copying && preferences.providers.length > 1 && !several)
     return (
-      <LazyOverlayBoundary fallback={plainButton}>
-        <RetryableLazy
-          load={loadEpisodeCopyMenu}
-          attempt={0}
-          fallback={plainButton}
-          componentProps={{
-            slug,
-            title,
-            episodeNumber,
-            withSeries,
-            className,
-            portable,
-          }}
-        />
-      </LazyOverlayBoundary>
+      <LazyComponent
+        load={loadEpisodeCopyMenu}
+        props={{
+          slug,
+          title,
+          episodeNumber,
+          withSeries,
+          className,
+          portable,
+        }}
+        fallback={plainButton}
+      />
     );
 
   return plainButton;

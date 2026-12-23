@@ -1,6 +1,8 @@
-import type { DownloadDestination, DownloadRequest } from "./download-types";
-
-export const activeDownloadJobsStorageKey = "animehub.download-jobs.v1";
+import {
+  activeDownloadJobsStorageKey,
+  type DownloadDestination,
+  type DownloadRequest,
+} from "./download-types";
 
 const schemaVersion = 1;
 const maxStoredJobs = 8;

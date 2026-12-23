@@ -1,14 +1,5 @@
-import { Button } from "@heroui/react";
-import dynamic from "next/dynamic";
-import { formatNumber } from "@/lib/format";
-
-const DownloadToastProgress = dynamic(
-  () =>
-    import("./download-progress").then(
-      (module) => module.DownloadToastProgress,
-    ),
-  { ssr: false },
-);
+import { Button, ProgressBar } from "@heroui/react";
+import { formatNumber, plural } from "@/lib/format";
 import {
   countLinks,
   describeAudioFallback,
@@ -21,7 +12,6 @@ import {
 } from "./download-copy";
 import type { FriendlyError } from "./download-errors";
 import {
-  activeStatuses,
   copyOnlyProviders,
   providerLabels,
   type AudioPreference,
@@ -30,8 +20,6 @@ import {
   type DownloadProviderId,
   type DownloadRequest,
 } from "./download-types";
-
-export { activeStatuses };
 
 export interface ResolvedEpisode extends ResolvedEpisodeLike {
   audio: AudioPreference;
@@ -451,7 +439,7 @@ export function ActivityToastBody({
     <div className="flex min-w-0 flex-col gap-2">
       <p>{view.title}</p>
       {view.detail && <p>{view.detail}</p>}
-      {view.progress && <DownloadToastProgress {...view.progress} />}
+      {view.progress && <ToastProgress {...view.progress} />}
       {view.actions.length > 0 && (
         <div className="mt-1 flex flex-wrap gap-2">
           {view.actions.map((action) => (
@@ -467,6 +455,30 @@ export function ActivityToastBody({
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/** The visible count is aria-hidden: the toast is an atomic live region and
+ *  would re-announce every poll. The bar carries the value instead. */
+function ToastProgress({ current, total }: { current: number; total: number }) {
+  return (
+    <div className="flex items-center gap-3">
+      <ProgressBar
+        aria-label="Progreso de la descarga"
+        size="sm"
+        value={current}
+        maxValue={total}
+        valueLabel={`${formatNumber(current)} de ${plural(total, "episodio", "episodios")}`}
+        className="flex-1"
+      >
+        <ProgressBar.Track>
+          <ProgressBar.Fill />
+        </ProgressBar.Track>
+      </ProgressBar>
+      <span aria-hidden="true" className="shrink-0 text-xs tabular-nums">
+        {formatProgress(current, total)}
+      </span>
     </div>
   );
 }

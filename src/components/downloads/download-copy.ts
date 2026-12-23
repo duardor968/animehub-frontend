@@ -17,17 +17,6 @@ export interface ResolvedEpisodeLike {
 
 const byNumber = (left: number, right: number) => left - right;
 
-/** Stable identity for "the same download": used to de-duplicate toasts and
- *  to tell a button that its own request is still running. */
-export function requestKey(request: DownloadRequest): string {
-  if (request.all) return `${request.slug}|all`;
-  if (request.episodeNumbers) {
-    const numbers = [...new Set(request.episodeNumbers)].sort(byNumber);
-    return `${request.slug}|ep|${numbers.join(",")}`;
-  }
-  return `${request.slug}|range|${request.from ?? ""}-${request.to ?? ""}`;
-}
-
 /** Number of episodes a request covers, when it is known up front. A range
  *  only knows it when the caller does (`total`): the API also sends the
  *  specials between its bounds (12.5 in 12–13) and skips gaps. */
