@@ -27,6 +27,8 @@ import { SectionHeading } from "@/components/section-heading";
 import { MAIN_CONTENT_ID } from "@/lib/navigation";
 import { siteName, siteOpenGraph } from "@/lib/site";
 
+export const dynamic = "force-dynamic";
+
 const description = "Busca anime por título en el catálogo de AnimeHub.";
 
 const readQuery = (incoming: URLSearchParams) =>

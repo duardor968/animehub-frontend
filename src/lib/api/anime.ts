@@ -1,13 +1,8 @@
 import { apiFetch, isApiNotFoundError, type AnimeResponse } from "./client";
 
-export const ANIME_REVALIDATE_SECONDS = 60;
-
 type FetchAnime = (path: string) => Promise<AnimeResponse>;
 
-const fetchAnime: FetchAnime = (path) =>
-  apiFetch<AnimeResponse>(path, {
-    next: { revalidate: ANIME_REVALIDATE_SECONDS },
-  });
+const fetchAnime: FetchAnime = (path) => apiFetch<AnimeResponse>(path);
 
 export async function loadAnime(
   slug: string,

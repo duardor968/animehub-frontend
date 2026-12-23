@@ -1,7 +1,6 @@
 import { ApiTimeoutError, apiFetch, type HomeResponse } from "./client";
 
 export const HOME_API_TIMEOUT_MS = 3_000;
-export const HOME_REVALIDATE_SECONDS = 60;
 
 export async function fetchHome(
   client = false,
@@ -16,7 +15,9 @@ export async function fetchHome(
       {
         signal,
         headers: { "x-request-id": requestId },
-        ...(client ? {} : { next: { revalidate: HOME_REVALIDATE_SECONDS } }),
+        // The page itself is what the server keeps ("no-store" would make it
+        // dynamic); this response is not stored anywhere.
+        ...(client ? {} : { cache: "default" }),
       },
       client,
       { timeoutMs: HOME_API_TIMEOUT_MS, retryDelays: [0] },

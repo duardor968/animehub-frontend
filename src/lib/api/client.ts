@@ -139,11 +139,13 @@ export async function apiFetch<T>(
   const retryDelays =
     options.retryDelays ??
     (!client && method === "GET" ? [0, 400, 900, 1_600, 2_400] : [0]);
-  // A request that opts into Next's data cache (`next.revalidate`) is shared
-  // by every visitor: it carries no visitor address and no "no-store".
-  const cacheable = init.next?.revalidate !== undefined;
+  // A response shared by every visitor, in Next's data cache
+  // (`next.revalidate`) or as part of a stored page (`cache: "default"`):
+  // the request carries no visitor address and no "no-store".
+  const shared =
+    init.next?.revalidate !== undefined || init.cache === "default";
   const forwardedFor =
-    !client && !cacheable && typeof window === "undefined"
+    !client && !shared && typeof window === "undefined"
       ? await incomingVisitorAddress()
       : null;
   try {
@@ -163,7 +165,7 @@ export async function apiFetch<T>(
             ...init,
             headers,
             signal,
-            cache: init.cache ?? (cacheable ? undefined : "no-store"),
+            cache: init.cache ?? (shared ? undefined : "no-store"),
           }),
           signal,
         );

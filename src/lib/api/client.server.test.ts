@@ -72,4 +72,12 @@ describe("apiFetch on the server", () => {
     expect(sent(fetch).headers.has("x-forwarded-for")).toBe(false);
     expect(sent(fetch).cache).toBeUndefined();
   });
+
+  it("sends no visitor data for a response that ends in a stored page", async () => {
+    incoming.headers = new Headers({ "x-real-ip": "198.51.100.7" });
+    const fetch = stubFetch();
+    await apiFetch("/home", { cache: "default" }, false, { retryDelays: [0] });
+    expect(sent(fetch).headers.has("x-forwarded-for")).toBe(false);
+    expect(sent(fetch).cache).toBe("default");
+  });
 });

@@ -5,9 +5,6 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // Cap stale-while-revalidate on ISR pages (default is 1 year).
   expireTime: 300,
-  // Emit metadata inside <head> for every user agent (browsers, Googlebot,
-  // Lighthouse), not only social crawlers.
-  htmlLimitedBots: /.*/,
   agentRules: false,
   allowedDevOrigins: ["127.0.0.1"],
   images: { unoptimized: true },
@@ -48,38 +45,6 @@ const nextConfig: NextConfig = {
           {
             key: "Permissions-Policy",
             value: "camera=(), microphone=(), geolocation=()",
-          },
-        ],
-      },
-      {
-        // Shared-cacheable HTML on 200; src/instrumentation.ts strips these
-        // headers to no-store on any 4xx/5xx or temporary redirect response.
-        source: "/",
-        headers: [
-          {
-            key: "Cache-Control",
-            value:
-              "public, max-age=0, s-maxage=60, stale-while-revalidate=240",
-          },
-        ],
-      },
-      {
-        source: "/catalogo",
-        headers: [
-          {
-            key: "Cache-Control",
-            value:
-              "public, max-age=0, s-maxage=120, stale-while-revalidate=300",
-          },
-        ],
-      },
-      {
-        source: "/anime/:slug",
-        headers: [
-          {
-            key: "Cache-Control",
-            value:
-              "public, max-age=0, s-maxage=60, stale-while-revalidate=120",
           },
         ],
       },

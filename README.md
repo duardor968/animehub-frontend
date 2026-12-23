@@ -115,7 +115,19 @@ docker build -t animehub-web \
 
 `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_SITE_URL` y `NEXT_PUBLIC_MEDIA_URL` se fijan durante la construcción de la imagen. Cambiarlas después exige reconstruirla. `API_INTERNAL_URL` se configura al ejecutar el contenedor y debe ser accesible desde el servidor de Next.js; puede apuntar a la URL pública de la API o a una dirección interna estable. Conserva `HOSTNAME=0.0.0.0`.
 
-Las peticiones que el servidor de Next.js hace a la API llevan la dirección del visitante en `X-Forwarded-For` (tomada de `cf-connecting-ip`, de `x-real-ip` o del último salto de `x-forwarded-for`). Para que la API limite las peticiones por visitante y no por servidor, configura su `TRUST_PROXY` con la dirección de este servidor (consulta el README de la API). Sin esa configuración, la API ignora la cabecera y todo el SSR comparte el cupo de la IP del servidor.
+Las peticiones que el servidor de Next.js hace a la API llevan la dirección del visitante en `X-Forwarded-For` (tomada de `cf-connecting-ip`, de `x-real-ip` o del último salto de `x-forwarded-for`). Para que la API limite las peticiones por visitante y no por servidor, configura su `TRUST_PROXY` con la dirección de este servidor (consulta el README de la API). Sin esa configuración, la API ignora la cabecera y todo el SSR comparte el cupo de la IP del servidor. La portada es la excepción: se genera una vez para todos (ISR, 60 s) y su petición va sin dirección de visitante.
+
+### Caché de HTML en Cloudflare
+
+Pendiente de la orden de Duardo: hoy Cloudflare no guarda HTML y la aplicación no lo pide. `/anime/*` y `/catalogo` responden `no-store`, y `next.config.ts` no puede distinguir un 200 de un error, así que la caché compartida se decide por código de estado en una Cache Rule con _Edge TTL_ por _status code_:
+
+| Ruta             | 200   | Cualquier otro estado |
+| ---------------- | ----- | --------------------- |
+| `/` y `/anime/*` | 60 s  | nunca (`no-store`)    |
+| `/catalogo`      | 120 s | nunca (`no-store`)    |
+
+- Fuera de la regla: `/horario` y `/buscar`, y toda URL con `_rsc` en la consulta (navegación dentro del sitio, que recibe otro cuerpo).
+- Una ficha cuyos episodios no cargan responde 500 aunque muestre el resto, de modo que la regla nunca la guarda como buena.
 
 El endpoint `/health` confirma que Next.js responde. No comprueba la API ni PostgreSQL. La Web puede desplegarse por separado, siempre que conserve la compatibilidad con la versión de API que consume.
 
