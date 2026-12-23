@@ -9,7 +9,13 @@ const assetUrl = (asset: StaticImageData | string) =>
   typeof asset === "string" ? asset : asset.src;
 
 /** The AnimeHub lockup (mark + wordmark), 148 CSS px wide. */
-export function BrandLockup({ className = "" }: { className?: string }) {
+export function BrandLockup({
+  className = "",
+  decorative = false,
+}: {
+  className?: string;
+  decorative?: boolean;
+}) {
   return (
     <picture className="flex shrink-0">
       <source
@@ -20,8 +26,8 @@ export function BrandLockup({ className = "" }: { className?: string }) {
         src={lockup2x}
         width={148}
         height={34}
-        alt="AnimeHub"
-        loading="eager"
+        alt={decorative ? "" : "AnimeHub"}
+        loading={decorative ? "lazy" : "eager"}
         className={`h-auto w-37 max-w-full object-contain object-left ${className}`}
       />
     </picture>

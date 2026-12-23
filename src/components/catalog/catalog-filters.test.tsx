@@ -299,6 +299,14 @@ describe("CatalogFilters interactions", () => {
     ).toBeNull();
   });
 
+  it("hides Filtros on search with zero results and no active filters", () => {
+    navigation.params = "q=zzzz";
+    render(filters({ scope: "search", totalRecords: 0 }));
+
+    expect(screen.queryByRole("button", { name: "Filtros" })).toBeNull();
+    expect(screen.getByText("0 obras")).toBeTruthy();
+  });
+
   it("states a capped total once, without instructions", () => {
     render(filters({ scope: "catalog", totalRecords: 1000, capped: true }));
 

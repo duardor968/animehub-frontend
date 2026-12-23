@@ -25,12 +25,15 @@ import type { RemoteDownloads } from "./use-remote-downloads";
 import { copyLinks } from "./download-client";
 import {
   copyOnlyProviders,
+  destinationOptions,
   providerLabels,
   type AudioPreference,
   type DownloadDestination,
   type DownloadPreferences,
   type DownloadProviderId,
 } from "./download-types";
+
+export { destinationOptions };
 
 export interface MyJdDevice {
   id: string;
@@ -294,15 +297,6 @@ export function LinksPanel({
 
 const providerIds = Object.keys(providerLabels) as DownloadProviderId[];
 
-export const destinationOptions: Array<{
-  id: DownloadDestination;
-  label: string;
-}> = [
-  { id: "CNL", label: "Click'n'Load" },
-  { id: "MYJD", label: "MyJDownloader" },
-  { id: "COPY", label: "Copiar enlaces" },
-];
-
 export function PreferencesPanel({
   preferences,
   savePreferences,
@@ -379,7 +373,8 @@ export function PreferencesPanel({
         remote={remote}
         desktopSelected={effectiveDestination === "DESKTOP"}
       />
-      <PreferencesDesktopCard />
+      {/* Desktop installers apply only on computers, not phones or tablets. */}
+      {!portable && <PreferencesDesktopCard />}
       {effectiveDestination !== "DESKTOP" && (
         <>
           <RadioGroup

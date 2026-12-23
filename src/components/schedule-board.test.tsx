@@ -133,7 +133,7 @@ describe("schedule states", () => {
     vi.setSystemTime(new Date(2026, 8, 28, 15));
     render(<ScheduleBoard entries={entries} {...server} />);
     const card = (title: string) =>
-      screen.getByRole("link", { name: new RegExp(`^${title},`) });
+      screen.getByRole("link", { name: new RegExp(`^${title} `) });
     expect(card("Antes")).toHaveTextContent("Retrasado");
     expect(card("En hora")).toHaveTextContent("Próximo");
     expect(card("Después")).toHaveTextContent("Próximo");
@@ -143,13 +143,13 @@ describe("schedule states", () => {
     vi.setSystemTime(new Date(2026, 8, 28, 15));
     render(<ScheduleBoard entries={entries} {...server} stale />);
     expect(
-      screen.getByRole("link", { name: "Antes, episodio 11, 09:00" }),
+      screen.getByRole("link", { name: "Antes 09:00 EP 11" }),
     ).not.toHaveTextContent(/Emitido|Próximo|Retrasado|Final/);
   });
 });
 
 describe("schedule semantics and accessibility", () => {
-  it("names cards with title, episode, status and hour, and marks today", () => {
+  it("names cards with title, status, hour and episode, and marks today", () => {
     vi.setSystemTime(new Date(2026, 8, 28, 12));
     render(
       <ScheduleBoard
@@ -158,13 +158,13 @@ describe("schedule semantics and accessibility", () => {
       />,
     );
     expect(
-      screen.getByRole("link", { name: "Serie, episodio 12, próximo, 13:05" }),
+      screen.getByRole("link", { name: "Serie Próximo 13:05 EP 12" }),
     ).toHaveAttribute("href", "/anime/Serie");
     expect(
-      screen.getByRole("tab", { name: "lunes, 1 episodio, hoy" }),
+      screen.getByRole("tab", { name: "lunes 1 episodio, hoy" }),
     ).toHaveAttribute("aria-selected", "true");
     expect(
-      screen.getByRole("tab", { name: "martes, 0 episodios" }),
+      screen.getByRole("tab", { name: "martes 0 episodios" }),
     ).toBeTruthy();
   });
 });

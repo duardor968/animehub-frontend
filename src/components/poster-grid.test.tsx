@@ -40,11 +40,11 @@ describe("PosterGrid", () => {
     ).toHaveAttribute("href", "/catalogo");
   });
 
-  it("names each card with its title, category and year, not the synopsis", () => {
+  it("names each card with its title, year and category, not the synopsis", () => {
     const { container } = render(<PosterGrid anime={[anime]} />);
 
     expect(
-      screen.getByRole("link", { name: "Mob Sekai, TV Anime, 2026" }),
+      screen.getByRole("link", { name: "Mob Sekai 2026 TV Anime" }),
     ).toHaveAttribute("href", "/anime/mob-sekai");
     expect(
       screen.queryByRole("link", {

@@ -67,28 +67,8 @@ export function RecentEpisodes({ episodes }: { episodes: RecentEpisode[] }) {
             <Link
               href={recentEpisodeHref(latest)}
               prefetch={false}
-              aria-label={[
-                anime.title,
-                `${numbers.length > 1 ? "episodios" : "episodio"} ${number}${episodeTitle ? `: ${episodeTitle}` : ""}`,
-                ago,
-              ]
-                .filter(Boolean)
-                .join(", ")}
-              // The relative time can tick between server render and hydration.
-              suppressHydrationWarning
-              className="flex flex-1 flex-col outline-none"
+              className="flex flex-1 flex-col-reverse justify-end outline-none"
             >
-              <MediaCardMedia aspect="still">
-                <AnimeImage
-                  src={episode.imageUrl}
-                  fallbackSrc={anime.backdropUrl ?? anime.posterUrl}
-                  alt=""
-                  sizes={POSTER_GRID_SIZES}
-                />
-                <MediaCardLabel>
-                  EP <strong>{number}</strong>
-                </MediaCardLabel>
-              </MediaCardMedia>
               <MediaCardBody
                 title={anime.title}
                 meta={
@@ -102,6 +82,17 @@ export function RecentEpisodes({ episodes }: { episodes: RecentEpisode[] }) {
                   )
                 }
               />
+              <MediaCardMedia aspect="still">
+                <AnimeImage
+                  src={episode.imageUrl}
+                  fallbackSrc={anime.backdropUrl ?? anime.posterUrl}
+                  alt=""
+                  sizes={POSTER_GRID_SIZES}
+                />
+                <MediaCardLabel>
+                  EP <strong>{number}</strong>
+                </MediaCardLabel>
+              </MediaCardMedia>
             </Link>
             {/* Outside the link: no control nested in another. */}
             <div className="media-card__action">

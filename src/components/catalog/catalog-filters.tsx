@@ -55,6 +55,7 @@ import {
   type CatalogNavigation,
 } from "./catalog-navigation";
 import { EmptyState } from "../empty-state";
+import { getDeviceProfile } from "../downloads/device-profile";
 
 type Category = components["schemas"]["CategoryDto"];
 
@@ -238,16 +239,23 @@ export function CatalogFilters({
       <div className="mb-6 flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
           {/* Pending, not disabled, while results load: focus returns here
-            when the drawer closes and must not be dropped. */}
-          <Button
-            ref={filtersButtonRef}
-            variant="secondary"
-            onPress={openFilters}
-            isPending={isNavigationPending}
-          >
-            <SlidersHorizontal aria-hidden="true" />
-            Filtros
-          </Button>
+            when the drawer closes and must not be dropped. Hidden on search
+            with 0 results and no active filters (filtering can only narrow). */}
+          {!(
+            scope === "search" &&
+            totalRecords === 0 &&
+            selected.length === 0
+          ) && (
+            <Button
+              ref={filtersButtonRef}
+              variant="secondary"
+              onPress={openFilters}
+              isPending={isNavigationPending}
+            >
+              <SlidersHorizontal aria-hidden="true" />
+              Filtros
+            </Button>
+          )}
           <p className="text-sm tabular-nums text-muted">{countText}</p>
           {totalRecords > 0 && (
             <Select
@@ -331,7 +339,7 @@ export function CatalogFilters({
       <Drawer.Backdrop isOpen={drawer.isOpen} onOpenChange={drawer.setOpen}>
         <Drawer.Content placement="left">
           <Drawer.Dialog aria-labelledby={headingId}>
-            <Tooltip delay={300}>
+            <Tooltip delay={300} isDisabled={getDeviceProfile() === "portable"}>
               <Drawer.CloseTrigger aria-label="Cerrar" />
               <Tooltip.Content>Cerrar</Tooltip.Content>
             </Tooltip>

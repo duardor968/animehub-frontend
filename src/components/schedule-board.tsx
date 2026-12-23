@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { components } from "@/lib/api/generated";
-import { formatEpisodeNumber, plural } from "@/lib/format";
+import { formatEpisodeNumber } from "@/lib/format";
 import { AnimeImage } from "./anime-image";
 import { ButtonLink } from "./button-link";
 import { EmptyState } from "./empty-state";
@@ -181,12 +181,18 @@ export function ScheduleBoard({
                   id={daySlugs[index]}
                   key={index}
                   ref={index === selectedIndex ? centerInStrip : undefined}
-                  aria-label={`${days[index]}, ${plural(count, "episodio", "episodios")}${isToday ? ", hoy" : ""}`}
                   className="gap-2"
                 >
-                  <span className="capitalize">{days[index].slice(0, 3)}</span>
+                  <span className="capitalize">
+                    {days[index].slice(0, 3)}
+                    <span className="sr-only">{days[index].slice(3)}</span>
+                  </span>{" "}
                   <span className="text-xs tabular-nums text-faint">
-                    {count}
+                    {count}{" "}
+                    <span className="sr-only">
+                      {count === 1 ? "episodio" : "episodios"}
+                      {isToday ? ", hoy" : ""}
+                    </span>
                   </span>
                   {isToday && (
                     <span
@@ -297,16 +303,20 @@ function ScheduleCard({
       <Link
         href={`/anime/${entry.anime.slug}`}
         prefetch={false}
-        aria-label={[
-          entry.anime.title,
-          `episodio ${formatEpisodeNumber(number)}`,
-          chip?.label.toLocaleLowerCase("es"),
-          entry.time,
-        ]
-          .filter(Boolean)
-          .join(", ")}
-        className="flex flex-1 flex-col outline-none"
+        className="flex flex-1 flex-col-reverse justify-end outline-none"
       >
+        <MediaCardBody title={entry.anime.title}>
+          {chip && (
+            <Chip
+              color={chip.color}
+              variant={chip.variant}
+              size="sm"
+              className="mt-auto self-start"
+            >
+              <Chip.Label>{chip.label}</Chip.Label>
+            </Chip>
+          )}
+        </MediaCardBody>
         <MediaCardMedia aspect="poster">
           <AnimeImage
             src={entry.anime.posterUrl}
@@ -321,23 +331,11 @@ function ScheduleCard({
             <time dateTime={entry.time}>
               <strong>{entry.time}</strong>
             </time>
-          </MediaCardLabel>
+          </MediaCardLabel>{" "}
           <MediaCardLabel>
             EP <strong>{formatEpisodeNumber(number)}</strong>
           </MediaCardLabel>
         </MediaCardMedia>
-        <MediaCardBody title={entry.anime.title}>
-          {chip && (
-            <Chip
-              color={chip.color}
-              variant={chip.variant}
-              size="sm"
-              className="mt-auto self-start"
-            >
-              <Chip.Label>{chip.label}</Chip.Label>
-            </Chip>
-          )}
-        </MediaCardBody>
       </Link>
     </MediaCard>
   );

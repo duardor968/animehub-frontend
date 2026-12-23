@@ -463,6 +463,35 @@ describe("DesktopPromoModal and PreferencesDesktopCard", () => {
       }),
     ).toBeVisible();
   });
+
+  it("omits the AnimeHub para PC card in PreferencesPanel on portable devices", () => {
+    render(
+      <PreferencesPanel
+        preferences={{
+          audio: "SUB",
+          providers: ["MEGA", "PIXELDRAIN", "MP4UPLOAD"],
+          destination: "MYJD",
+        }}
+        savePreferences={vi.fn()}
+        portable
+        effectiveDestination="MYJD"
+        selectedDeviceName={null}
+        myJdConnected={false}
+        openDeviceSettings={vi.fn()}
+        remote={remoteStub()}
+      />,
+    );
+
+    expect(
+      screen.queryByRole("button", { name: "Descargar para Windows" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("heading", { name: "AnimeHub para PC" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Vincular un PC" }),
+    ).toBeVisible();
+  });
 });
 
 describe("DownloadProvider first-download desktop promo", () => {

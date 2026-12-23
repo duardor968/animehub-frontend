@@ -1,12 +1,7 @@
 "use client";
 
-import {
-  Drawer,
-  Tooltip,
-  Typography,
-  type useOverlayState,
-} from "@heroui/react";
-import { useId, type ComponentProps } from "react";
+import { Drawer, Typography, type useOverlayState } from "@heroui/react";
+import { useEffect, useId, type ComponentProps } from "react";
 import { LinksPanel, MyJdPanel, PreferencesPanel } from "./download-panels";
 
 export type DownloadDrawerContent =
@@ -24,22 +19,24 @@ export function DownloadDrawer({
   title,
   summary,
   content,
+  onReady,
 }: {
   state: ReturnType<typeof useOverlayState>;
   title: string;
   /** What the drawer acts on ("One Piece · Ep. 5"), if anything. */
   summary: string | null;
   content: DownloadDrawerContent;
+  onReady?: () => void;
 }) {
   const headingId = useId();
+  useEffect(() => {
+    onReady?.();
+  }, [onReady]);
   return (
     <Drawer.Backdrop isOpen={state.isOpen} onOpenChange={state.setOpen}>
       <Drawer.Content placement="right">
         <Drawer.Dialog aria-labelledby={headingId}>
-          <Tooltip delay={300}>
-            <Drawer.CloseTrigger aria-label="Cerrar" />
-            <Tooltip.Content>Cerrar</Tooltip.Content>
-          </Tooltip>
+          <Drawer.CloseTrigger aria-label="Cerrar" />
           <Drawer.Header>
             <Typography type="h3" id={headingId}>
               {title}

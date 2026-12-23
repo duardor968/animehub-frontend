@@ -41,7 +41,7 @@ export function ExpandableSynopsis({ text }: { text: string }) {
           aria-expanded={expanded}
           aria-controls="sinopsis"
           onClick={() => setExpanded((current) => !current)}
-          className={`${link.base()} mt-2 text-sm sm:hidden`}
+          className={`${link.base()} -my-1 mt-1 inline-flex min-h-7 items-center py-1 text-sm sm:hidden`}
         >
           {expanded ? "Leer menos" : "Leer más"}
         </button>

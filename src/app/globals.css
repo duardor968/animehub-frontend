@@ -825,16 +825,38 @@
     font-size: var(--text-sm);
   }
 
-  /* Every drawer: the close button centred on the h3 title's line, which
-     leaves room for it, and its glyph (inside 0.25rem of padding) on the
-     content's edge (the dialog's 1.5rem padding). */
+  /* Every drawer: the close button centred on the h3 title's line, with a
+     >= 24px (36px desktop, 44px touch) hit target while keeping its glyph on
+     the content's edge (the dialog's 1.5rem padding). */
   .drawer__close-trigger {
-    top: 1.625rem;
-    inset-inline-end: 1.25rem;
+    top: 1.25rem;
+    inset-inline-end: 0.875rem;
+    min-width: 2.25rem;
+    min-height: 2.25rem;
+  }
+
+  @media (pointer: coarse) {
+    .drawer__close-trigger {
+      top: 1rem;
+      inset-inline-end: 0.625rem;
+      min-width: 2.75rem;
+      min-height: 2.75rem;
+    }
+  }
+
+  /* Clear buttons and chip remove buttons: meet WCAG 2.5.8 (>= 24px target). */
+  .search-field__clear-button {
+    min-width: 1.75rem;
+    min-height: 1.75rem;
+  }
+
+  .tag__remove-button {
+    min-width: 1.5rem;
+    min-height: 1.5rem;
   }
 
   .drawer__header {
-    padding-inline-end: 2rem;
+    padding-inline-end: 2.5rem;
   }
 
   .checkbox-visible:hover:not([data-selected="true"]):not(
@@ -862,49 +884,97 @@
     border-color: var(--faint);
   }
 
-  /* Episode card selector (approved custom piece): a triangle folded over the
-     card's top-right corner, like a cloth over a physical card. It overshoots
-     by 2px inside the card's clip (.media-card__clip), so the rounded edge
-     cuts it without a seam. From 640px; phones select from the row. */
-  .episode-select-corner {
-    position: absolute;
-    top: -2px;
-    right: -2px;
-    z-index: 30;
-    display: block;
-    width: 54px;
-    height: 54px;
-    border-radius: 0;
-    opacity: 0;
-    transition: opacity 300ms cubic-bezier(0.4, 0, 0.2, 1);
+  /* Episode card selector (approved custom piece): one Checkbox per episode.
+     Below 640px it fills the compact row as its touch target; from 640px up
+     it becomes the folded triangle over the card's top-right corner,
+     overshooting by 2px inside .media-card__clip so the rounded edge cuts it
+     without a seam. */
+  .episode-select-control {
+    flex: 1 1 0%;
+    align-items: stretch;
+    align-self: stretch;
 
-    & .checkbox__content {
-      position: relative;
-      display: block;
-      width: 100%;
-      height: 100%;
-      gap: 0;
-      padding: 0;
-      border-radius: 0;
-      box-shadow: none;
-      color: var(--foreground);
-      background-color: var(--surface-tertiary);
-      clip-path: polygon(0 0, 100% 0, 100% 100%);
-      transition: background-color 300ms cubic-bezier(0.4, 0, 0.2, 1);
+    & .episode-select-control__content {
+      flex: 1 1 0%;
     }
+  }
 
-    @media (hover: hover) {
-      &:not(:has(input:checked)) .checkbox__content:hover {
-        background-color: var(--default-hover);
+  @media (width >= 40rem) {
+    .episode-select-control {
+      position: absolute;
+      top: -2px;
+      right: -2px;
+      z-index: 30;
+      display: block;
+      flex: none;
+      width: 54px;
+      height: 54px;
+      border-radius: 0;
+      opacity: 0;
+      transition: opacity 300ms cubic-bezier(0.4, 0, 0.2, 1);
+
+      & .checkbox__content {
+        position: relative;
+        display: block;
+        width: 100%;
+        height: 100%;
+        gap: 0;
+        padding: 0;
+        border-radius: 0;
+        box-shadow: none;
+        color: var(--foreground);
+        background-color: var(--surface-tertiary);
+        clip-path: polygon(0 0, 100% 0, 100% 100%);
+        transition: background-color 300ms cubic-bezier(0.4, 0, 0.2, 1);
+      }
+
+      @media (hover: hover) {
+        &:not(:has(input:checked)) .checkbox__content:hover {
+          background-color: var(--default-hover);
+        }
+      }
+
+      &:not(:has(input:checked)) .checkbox__content[data-focus-visible="true"] {
+        background-color: var(--accent-soft-hover);
+      }
+
+      &:has(input:checked) .checkbox__content {
+        background-color: var(--accent);
       }
     }
 
-    &:not(:has(input:checked)) .checkbox__content[data-focus-visible="true"] {
-      background-color: var(--accent-soft-hover);
+    /* Shown on the card's hover, on keyboard focus, when selected and on
+       touch screens. */
+    .media-card:hover .episode-select-control,
+    .episode-select-control:has(input:checked),
+    .episode-select-control:has([data-focus-visible="true"]) {
+      opacity: 1;
     }
 
-    &:has(input:checked) .checkbox__content {
-      background-color: var(--accent);
+    @media (hover: none) {
+      .episode-select-control {
+        opacity: 1;
+      }
+    }
+
+    /* A selected card: a lighter surface and a blue glow. */
+    .media-card:has(.episode-select-control input:checked) {
+      background-color: var(--surface-secondary);
+
+      &:not(:hover) {
+        box-shadow:
+          0 20px 25px -5px color-mix(in srgb, var(--accent) 15%, transparent),
+          0 8px 10px -6px color-mix(in srgb, var(--accent) 15%, transparent);
+      }
+
+      & .media-label {
+        background-color: var(--surface-secondary);
+      }
+    }
+
+    .media-card:has(.episode-select-control [data-focus-visible="true"]) {
+      outline: 2px solid var(--focus);
+      outline-offset: 2px;
     }
   }
 
@@ -917,40 +987,6 @@
     width: 1rem;
     height: 1rem;
     pointer-events: none;
-  }
-
-  /* Shown on the card's hover, on keyboard focus, when selected and on
-     touch screens. */
-  .media-card:hover .episode-select-corner,
-  .episode-select-corner:has(input:checked),
-  .episode-select-corner:has([data-focus-visible="true"]) {
-    opacity: 1;
-  }
-
-  @media (hover: none) {
-    .episode-select-corner {
-      opacity: 1;
-    }
-  }
-
-  /* A selected card: a lighter surface and a blue glow. */
-  .media-card:has(.episode-select-corner input:checked) {
-    background-color: var(--surface-secondary);
-
-    &:not(:hover) {
-      box-shadow:
-        0 20px 25px -5px color-mix(in srgb, var(--accent) 15%, transparent),
-        0 8px 10px -6px color-mix(in srgb, var(--accent) 15%, transparent);
-    }
-
-    & .media-label {
-      background-color: var(--surface-secondary);
-    }
-  }
-
-  .media-card:has(.episode-select-corner [data-focus-visible="true"]) {
-    outline: 2px solid var(--focus);
-    outline-offset: 2px;
   }
 
   /* While the selection bar floats over the page, the list ends above it,
@@ -1013,6 +1049,11 @@
       transform 250ms var(--ease-smooth),
       background-color 100ms var(--ease-out),
       box-shadow 100ms var(--ease-out);
+
+    &[data-pending="true"] {
+      opacity: 1;
+      scale: 1;
+    }
   }
 
   /* Episode copy menu: separate rounded sectors around the copy button, with

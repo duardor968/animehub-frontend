@@ -16,7 +16,7 @@ export function SiteFooter() {
       <div className="page-container">
         <Separator />
         <div className="flex h-16 items-center justify-between">
-          <BrandLockup className="opacity-60" />
+          <BrandLockup className="opacity-60" decorative />
           <Tooltip delay={300}>
             <Link
               href={sourceCodeUrl}

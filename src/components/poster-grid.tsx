@@ -74,13 +74,11 @@ export function PosterGrid({
         return (
           <MediaCard key={item.id}>
             <Link
-              aria-label={[item.title, category, year]
-                .filter(Boolean)
-                .join(", ")}
-              className="flex flex-1 flex-col outline-none"
+              className="flex flex-1 flex-col-reverse justify-end outline-none"
               href={`/anime/${item.slug}`}
               prefetch={false}
             >
+              <MediaCardBody title={item.title} meta={year} />
               <MediaCardMedia aspect="poster">
                 {/* Catalog pages: the first two posters are the first row on
                     phones and the LCP candidates (preloaded, high priority).
@@ -112,7 +110,6 @@ export function PosterGrid({
                 ) : null}
                 {showCategory && <MediaCardLabel>{category}</MediaCardLabel>}
               </MediaCardMedia>
-              <MediaCardBody title={item.title} meta={year} />
             </Link>
           </MediaCard>
         );

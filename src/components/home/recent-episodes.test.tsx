@@ -38,13 +38,13 @@ describe("RecentEpisodes cards", () => {
     },
   ];
 
-  it("names each card with the anime, episode and publish time", () => {
+  it("names each card with the anime, publish time and episode label", () => {
     render(<RecentEpisodes episodes={episodes} />);
     expect(
-      screen.getByRole("link", { name: "Show A, episodio 3, hace 2 h" }),
+      screen.getByRole("link", { name: "Show A hace 2 h EP 3" }),
     ).toHaveAttribute("href", "/anime/a#episodio-3");
     expect(
-      screen.getByRole("link", { name: "Show B, episodio 4: El regreso" }),
+      screen.getByRole("link", { name: "Show B El regreso EP 4" }),
     ).toBeInTheDocument();
   });
 
@@ -53,7 +53,7 @@ describe("RecentEpisodes cards", () => {
     expect(container.querySelectorAll(".media-card")).toHaveLength(2);
     expect(container.querySelector(".media-label")).toHaveTextContent("EP 3");
     expect(
-      screen.getByRole("link", { name: "Show A, episodio 3, hace 2 h" }),
+      screen.getByRole("link", { name: "Show A hace 2 h EP 3" }),
     ).not.toContainElement(screen.getAllByRole("button")[0]);
   });
 
@@ -99,9 +99,10 @@ describe("RecentEpisodes cards", () => {
     const cards = container.querySelectorAll(".media-card");
     expect(cards).toHaveLength(3);
     expect(cards[0].querySelector(".media-label")).toHaveTextContent("EP 1–3");
-    expect(
-      screen.getByRole("link", { name: "Show A, episodios 1–3" }),
-    ).toHaveAttribute("href", "/anime/a#episodio-3");
+    expect(screen.getByRole("link", { name: "Show A EP 1–3" })).toHaveAttribute(
+      "href",
+      "/anime/a#episodio-3",
+    );
     // Not next to the others in the list: a card of its own.
     expect(cards[2].querySelector(".media-label")).toHaveTextContent("EP 9");
   });
