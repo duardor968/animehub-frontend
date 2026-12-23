@@ -84,7 +84,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-beforeAll(() => {
+beforeAll(async () => {
+  // The provider loads it on demand: here, before any test counts its time.
+  await import("./download-runtime");
   // Reduced motion makes closed toasts leave the shared queue immediately,
   // so one test's toasts never leak into the next.
   vi.stubGlobal(

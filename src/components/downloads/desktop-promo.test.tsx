@@ -192,7 +192,9 @@ function remoteStub(overrides: Partial<RemoteDownloads> = {}): RemoteDownloads {
   } as unknown as RemoteDownloads;
 }
 
-beforeAll(() => {
+beforeAll(async () => {
+  // The provider loads it on demand: here, before any test counts its time.
+  await import("./download-runtime");
   vi.stubGlobal(
     "matchMedia",
     vi.fn((query: string) => ({
