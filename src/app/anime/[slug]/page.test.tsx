@@ -65,50 +65,48 @@ beforeEach(() => {
 
 describe("anime episode page metadata", () => {
   it.each([
-    [undefined, "", 1],
-    ["1", "", 1],
-    ["invalid", "", 1],
-    ["-3", "", 1],
-    ["4", "?page=4", 4],
-    [["4", "8"], "?page=4", 4],
-  ] as [string | string[] | undefined, string, number][])(
-    "canonicalizes page %s to the rendered page",
-    async (raw, suffix, page) => {
+    [undefined, false, 1],
+    ["1", false, 1],
+    ["invalid", false, 1],
+    ["-3", false, 1],
+    ["4", true, 4],
+    [["4", "8"], true, 4],
+  ] as [string | string[] | undefined, boolean, number][])(
+    "canonicalizes page %s to the clean anime URL",
+    async (raw, isVariant, page) => {
       const metadata = await generateMetadata(props(raw));
-      expect(metadata.alternates?.canonical).toBe(
-        `/anime/naruto-shippuuden${suffix}`,
+      expect(metadata.alternates?.canonical).toBe("/anime/naruto-shippuuden");
+      expect(metadata.openGraph?.url).toBe("/anime/naruto-shippuuden");
+      expect(metadata.robots).toEqual(
+        isVariant ? { index: false, follow: true } : undefined,
       );
-      expect(metadata.openGraph?.url).toBe(metadata.alternates?.canonical);
       expect(apiFetch).toHaveBeenCalledWith(
         `/anime/naruto-shippuuden/episodes?page=${page}`,
+        { next: { revalidate: 120 } },
       );
     },
   );
 
-  it("starts an airing series at its newest episodes", async () => {
+  it("canonicalizes airing series and non-default order variants to the clean URL", async () => {
     vi.mocked(loadAnime).mockResolvedValue({
       ...anime,
       data: { ...anime.data, status: "AIRING" },
     });
-    // 500 episodes: the newest 50 are the API's page 10.
-    expect((await generateMetadata(props())).alternates?.canonical).toBe(
-      "/anime/naruto-shippuuden",
-    );
-    expect(apiFetch).toHaveBeenCalledWith(
-      "/anime/naruto-shippuuden/episodes?page=10",
-    );
-    expect(
-      (await generateMetadata(props(undefined, "primeros"))).alternates
-        ?.canonical,
-    ).toBe("/anime/naruto-shippuuden?orden=primeros");
+    const defaultMeta = await generateMetadata(props());
+    expect(defaultMeta.alternates?.canonical).toBe("/anime/naruto-shippuuden");
+    expect(defaultMeta.robots).toBeUndefined();
+
+    const orderedMeta = await generateMetadata(props(undefined, "primeros"));
+    expect(orderedMeta.alternates?.canonical).toBe("/anime/naruto-shippuuden");
+    expect(orderedMeta.robots).toEqual({ index: false, follow: true });
   });
 
   it("does not create a canonical for an unknown anime", async () => {
     vi.mocked(loadAnime).mockResolvedValue(null);
+    vi.mocked(apiFetch).mockRejectedValue(new ApiResponseError(404, "missing"));
     expect(await generateMetadata(props("4"))).toEqual({
       title: "Anime no encontrado",
     });
-    expect(apiFetch).not.toHaveBeenCalled();
     await expect(AnimePage(props("4"))).rejects.toThrow("not-found");
   });
 
@@ -119,6 +117,7 @@ describe("anime episode page metadata", () => {
       );
       expect(apiFetch).toHaveBeenCalledWith(
         "/anime/naruto-shippuuden/episodes?page=1000",
+        { next: { revalidate: 120 } },
       );
     });
 

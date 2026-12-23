@@ -1,6 +1,7 @@
 import { ApiTimeoutError, apiFetch, type HomeResponse } from "./client";
 
 export const HOME_API_TIMEOUT_MS = 3_000;
+export const HOME_REVALIDATE_SECONDS = 60;
 
 export async function fetchHome(
   client = false,
@@ -12,7 +13,11 @@ export async function fetchHome(
   try {
     const response = await apiFetch<HomeResponse>(
       "/home",
-      { signal, headers: { "x-request-id": requestId } },
+      {
+        signal,
+        headers: { "x-request-id": requestId },
+        ...(client ? {} : { next: { revalidate: HOME_REVALIDATE_SECONDS } }),
+      },
       client,
       { timeoutMs: HOME_API_TIMEOUT_MS, retryDelays: [0] },
     );

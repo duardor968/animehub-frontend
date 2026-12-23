@@ -3,7 +3,7 @@ import { HomeView } from "@/components/home/home-view";
 import { fetchHome } from "@/lib/api/home";
 import { siteDescription, siteOpenGraph, siteTitle } from "@/lib/site";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 export const metadata: Metadata = {
   title: { absolute: siteTitle },

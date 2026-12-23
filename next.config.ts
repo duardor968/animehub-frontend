@@ -2,6 +2,10 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  poweredByHeader: false,
+  // Emit metadata inside <head> for every user agent (browsers, Googlebot,
+  // Lighthouse), not only social crawlers.
+  htmlLimitedBots: /.*/,
   agentRules: false,
   allowedDevOrigins: ["127.0.0.1"],
   images: { unoptimized: true },
@@ -39,6 +43,37 @@ const nextConfig: NextConfig = {
           {
             key: "Permissions-Policy",
             value: "camera=(), microphone=(), geolocation=()",
+          },
+        ],
+      },
+      {
+        source: "/catalogo",
+        headers: [
+          {
+            key: "Cache-Control",
+            value:
+              "public, max-age=0, s-maxage=120, stale-while-revalidate=300",
+          },
+        ],
+      },
+      {
+        source: "/anime/:slug",
+        headers: [
+          {
+            key: "Cache-Control",
+            value:
+              "public, max-age=0, s-maxage=300, stale-while-revalidate=600",
+          },
+        ],
+      },
+      {
+        // Personalized by viewer timezone (/horario) or per-query (/buscar):
+        // never shared-cached, but omit no-store so browser bf-cache works.
+        source: "/(horario|buscar)",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "private, no-cache",
           },
         ],
       },

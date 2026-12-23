@@ -19,6 +19,8 @@ export function toSearchParams(values: PageSearchParams): URLSearchParams {
   return params;
 }
 
+export const CATALOG_REVALIDATE_SECONDS = 120;
+
 /**
  * One catalog request per render: generateMetadata and the page share it.
  * Keyed by the API query string. A healthy cold query answers in about 2 s;
@@ -26,9 +28,14 @@ export function toSearchParams(values: PageSearchParams): URLSearchParams {
  * gives up first and shows the error view with its retry.
  */
 export const loadCatalog = cache((query: string) =>
-  apiFetch<CatalogResponse>(`/catalog?${query}`, {}, false, {
-    timeoutMs: 15_000,
-  }),
+  apiFetch<CatalogResponse>(
+    `/catalog?${query}`,
+    { next: { revalidate: CATALOG_REVALIDATE_SECONDS } },
+    false,
+    {
+      timeoutMs: 15_000,
+    },
+  ),
 );
 
 /**

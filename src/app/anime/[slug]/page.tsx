@@ -1,4 +1,4 @@
-import { Typography } from "@heroui/react";
+import { Skeleton, Typography } from "@heroui/react";
 import {
   CalendarDays,
   ExternalLink,
@@ -10,10 +10,11 @@ import {
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { cache } from "react";
+import { cache, Suspense } from "react";
 import { AnimeImage } from "@/components/anime-image";
 import { ButtonLink } from "@/components/button-link";
 import { pageMainClass } from "@/components/page-header";
+import { PosterGridSkeleton } from "@/components/poster-grid";
 import {
   MediaCard,
   MediaCardBody,
@@ -49,7 +50,8 @@ import { formatStatus, plural } from "@/lib/format";
 import { MAIN_CONTENT_ID } from "@/lib/navigation";
 import { siteOpenGraph, siteUrl } from "@/lib/site";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
+const EPISODES_REVALIDATE_SECONDS = 120;
 
 type AnimeDetail = AnimeResponse["data"];
 type Relation = AnimeDetail["relations"][number];
@@ -64,52 +66,61 @@ type PageProps = {
 const first = (value?: string | string[]) =>
   Array.isArray(value) ? value[0] : value;
 
-// Metadata and content share the same validated episode page and API requests.
+// Metadata and content share the same validated anime + head episode page
+// requests, fetched in parallel to eliminate the sequential SSR waterfall.
 const getAnime = cache((slug: string) => loadAnime(slug));
 const fetchEpisodePage = cache((slug: string, page: number) =>
   apiFetch<EpisodePageResponse>(
     `/anime/${encodeURIComponent(slug)}/episodes?page=${page}`,
+    { next: { revalidate: EPISODES_REVALIDATE_SECONDS } },
   ),
 );
-const getEpisodePage = cache(
-  async (
-    slug: string,
-    status: AnimeDetail["status"],
-    rawPage?: string,
-    rawOrder?: string,
-  ) => {
+
+const loadAnimeHead = cache(
+  async (slug: string, rawPage?: string, rawOrder?: string) => {
     // Clamp to the API limit before checking the anime's actual page count.
     const requestedPage = parseEpisodePage(rawPage, MAX_EPISODE_PAGE);
-    // The requested page in the API's order; its meta has the totals.
-    const head = await fetchEpisodePage(slug, requestedPage).catch(
-      (error: unknown) => {
-        if (isApiNotFoundError(error)) notFound();
-        if (
-          error instanceof ApiResponseError &&
-          error.status === 400 &&
-          requestedPage > 1
-        )
-          redirect(`${animePagePath(slug, 1)}#episodios`);
-        throw error;
-      },
+    const animePromise = getAnime(slug);
+    const headPromise = fetchEpisodePage(slug, requestedPage).then(
+      (value) => ({ ok: true as const, value }),
+      (error: unknown) => ({ ok: false as const, error }),
     );
-    const { totalPages, totalRecords } = head.meta;
-    const fallback = defaultEpisodeOrder(status, totalPages);
+    const [response, initialHead] = await Promise.all([
+      animePromise,
+      headPromise,
+    ]);
+    if (!response) return null;
+    const anime = response.data;
+    const headResult =
+      anime.slug === slug
+        ? initialHead
+        : await fetchEpisodePage(anime.slug, requestedPage).then(
+            (value) => ({ ok: true as const, value }),
+            (error: unknown) => ({ ok: false as const, error }),
+          );
+    if (!headResult.ok) {
+      const { error } = headResult;
+      if (isApiNotFoundError(error)) notFound();
+      if (
+        error instanceof ApiResponseError &&
+        error.status === 400 &&
+        requestedPage > 1
+      )
+        redirect(`${animePagePath(anime.slug, 1)}#episodios`);
+      throw error;
+    }
+    const head = headResult.value;
+    const { totalPages } = head.meta;
+    const fallback = defaultEpisodeOrder(anime.status, totalPages);
     const order = {
       value: parseEpisodeOrder(rawOrder, fallback),
       default: fallback,
     };
     if (requestedPage > 1 && requestedPage > totalPages)
       redirect(
-        `${animePagePath(slug, Math.max(1, totalPages), order)}#episodios`,
+        `${animePagePath(anime.slug, Math.max(1, totalPages), order)}#episodios`,
       );
-    const data =
-      order.value === "asc"
-        ? head.data
-        : await loadEpisodes(requestedPage, "desc", totalRecords, (page) =>
-            fetchEpisodePage(slug, page).then((response) => response.data),
-          );
-    return { episodes: { ...head, data }, requestedPage, order };
+    return { anime, head, requestedPage, order };
   },
 );
 
@@ -128,32 +139,33 @@ export async function generateMetadata({
   params,
   searchParams,
 }: PageProps): Promise<Metadata> {
-  const { slug } = await params;
-  const response = await getAnime(slug);
-  // Unknown slug: the page answers 404 and Next adds the noindex itself.
-  if (!response) return { title: "Anime no encontrado" };
-  const anime = response.data;
-  const query = await searchParams;
-  const { requestedPage, order } = await getEpisodePage(
-    anime.slug,
-    anime.status,
+  const [{ slug }, query] = await Promise.all([params, searchParams]);
+  const loaded = await loadAnimeHead(
+    slug,
     first(query.page),
     first(query.orden),
   );
+  // Unknown slug: the page answers 404 and Next adds the noindex itself.
+  if (!loaded) return { title: "Anime no encontrado" };
+  const { anime, requestedPage, order } = loaded;
   const description = anime.synopsis?.trim()
     ? summarize(anime.synopsis)
     : `Episodios y descargas de ${anime.title}.`;
-  const url = animePagePath(anime.slug, requestedPage, order);
+  // ?orden= and ?page= variants canonicalize to the clean anime URL and opt out
+  // of indexing so search engines don't treat paginated slices as duplicates.
+  const canonical = `/anime/${anime.slug}`;
+  const isVariant = requestedPage > 1 || order.value !== order.default;
   const image = anime.backdropUrl ?? anime.posterUrl;
   return {
     title: anime.title,
     description,
-    alternates: { canonical: url },
+    alternates: { canonical },
+    robots: isVariant ? { index: false, follow: true } : undefined,
     openGraph: {
       ...siteOpenGraph,
       title: anime.title,
       description,
-      url,
+      url: canonical,
       type: isMovie(anime) ? "video.movie" : "video.tv_show",
       images: image ? [{ url: image, alt: anime.title }] : [],
     },
@@ -161,23 +173,22 @@ export async function generateMetadata({
 }
 
 export default async function AnimePage({ params, searchParams }: PageProps) {
-  const { slug } = await params;
-  const response = await getAnime(slug);
-  if (!response) notFound();
-  const anime = response.data;
-  const query = await searchParams;
-  const { episodes, requestedPage, order } = await getEpisodePage(
-    anime.slug,
-    anime.status,
+  const [{ slug }, query] = await Promise.all([params, searchParams]);
+  const loaded = await loadAnimeHead(
+    slug,
     first(query.page),
     first(query.orden),
   );
-  const { totalRecords } = episodes.meta;
+  if (!loaded) notFound();
+  const { anime, head, requestedPage, order } = loaded;
+  const { totalRecords } = head.meta;
   // A movie is downloaded from its header, without an episode list.
   const movieEpisode =
-    isMovie(anime) && totalRecords === 1 ? episodes.data[0] : undefined;
+    isMovie(anime) && totalRecords === 1 ? head.data[0] : undefined;
   const showAlternative =
     anime.alternativeTitle && !isSameTitle(anime.alternativeTitle, anime.title);
+  const year = yearOf(anime.startDate);
+  const synopsis = anime.synopsis?.trim();
   // No aggregateRating: the score comes from another site, and Google's
   // review snippet rules forbid ratings aggregated from elsewhere.
   const jsonLd = {
@@ -185,8 +196,8 @@ export default async function AnimePage({ params, searchParams }: PageProps) {
     "@type": isMovie(anime) ? "Movie" : "TVSeries",
     name: anime.title,
     alternateName: showAlternative ? anime.alternativeTitle : undefined,
-    description: anime.synopsis,
-    image: anime.posterUrl,
+    description: synopsis || undefined,
+    image: anime.posterUrl || undefined,
     url: `${siteUrl}/anime/${anime.slug}`,
     genre: anime.genres.map((genre) => genre.name),
     [isMovie(anime) ? "datePublished" : "startDate"]: anime.startDate?.slice(
@@ -197,8 +208,6 @@ export default async function AnimePage({ params, searchParams }: PageProps) {
       ? undefined
       : (anime.episodeCount ?? undefined),
   };
-  const year = yearOf(anime.startDate);
-  const synopsis = anime.synopsis?.trim();
 
   return (
     <main id={MAIN_CONTENT_ID} tabIndex={-1} className={pageMainClass}>
@@ -307,28 +316,87 @@ export default async function AnimePage({ params, searchParams }: PageProps) {
         </div>
       </header>
       <div className="mt-8 flex flex-col gap-12">
-        {!movieEpisode && (
-          <EpisodeBrowser
-            slug={anime.slug}
-            title={anime.title}
-            posterUrl={anime.posterUrl}
-            backdropUrl={anime.backdropUrl}
-            initial={episodes.data}
-            initialPage={requestedPage}
-            totalRecords={totalRecords}
-            // Range bounds come from the whole anime (a special can be 0).
-            firstNumber={episodes.meta.firstNumber ?? 1}
-            lastNumber={
-              episodes.meta.lastNumber ?? episodes.meta.firstNumber ?? 1
-            }
-            nextEpisodeAt={anime.nextEpisodeAt}
-            order={order.value}
-            defaultOrder={order.default}
-          />
-        )}
+        {!movieEpisode &&
+          (order.value === "asc" ? (
+            <EpisodeBrowser
+              slug={anime.slug}
+              title={anime.title}
+              posterUrl={anime.posterUrl}
+              backdropUrl={anime.backdropUrl}
+              initial={head.data}
+              initialPage={requestedPage}
+              totalRecords={totalRecords}
+              // Range bounds come from the whole anime (a special can be 0).
+              firstNumber={head.meta.firstNumber ?? 1}
+              lastNumber={head.meta.lastNumber ?? head.meta.firstNumber ?? 1}
+              nextEpisodeAt={anime.nextEpisodeAt}
+              order={order.value}
+              defaultOrder={order.default}
+            />
+          ) : (
+            // Airing multi-page series default to newest-first: stream the tail
+            // pages inside Suspense so the header and synopsis flush immediately
+            // while slow episode fetches still show a loading skeleton.
+            <Suspense fallback={<EpisodesLoadingSkeleton />}>
+              <DeferredEpisodeBrowser
+                anime={anime}
+                head={head}
+                requestedPage={requestedPage}
+                order={order}
+              />
+            </Suspense>
+          ))}
         {anime.relations.length > 0 && <RelatedAnime anime={anime} />}
       </div>
     </main>
+  );
+}
+
+async function DeferredEpisodeBrowser({
+  anime,
+  head,
+  requestedPage,
+  order,
+}: {
+  anime: AnimeDetail;
+  head: EpisodePageResponse;
+  requestedPage: number;
+  order: { value: "asc" | "desc"; default: "asc" | "desc" };
+}) {
+  const { totalRecords } = head.meta;
+  const data = await loadEpisodes(
+    requestedPage,
+    order.value,
+    totalRecords,
+    (page) =>
+      fetchEpisodePage(anime.slug, page).then((response) => response.data),
+  );
+  return (
+    <EpisodeBrowser
+      slug={anime.slug}
+      title={anime.title}
+      posterUrl={anime.posterUrl}
+      backdropUrl={anime.backdropUrl}
+      initial={data}
+      initialPage={requestedPage}
+      totalRecords={totalRecords}
+      firstNumber={head.meta.firstNumber ?? 1}
+      lastNumber={head.meta.lastNumber ?? head.meta.firstNumber ?? 1}
+      nextEpisodeAt={anime.nextEpisodeAt}
+      order={order.value}
+      defaultOrder={order.default}
+    />
+  );
+}
+
+function EpisodesLoadingSkeleton() {
+  return (
+    <section id="episodios" aria-busy="true" aria-label="Cargando episodios">
+      <div aria-hidden="true">
+        <Skeleton className="mb-4 h-7 w-32" />
+        <PosterGridSkeleton count={10} aspect="still" />
+      </div>
+    </section>
   );
 }
 
@@ -424,11 +492,9 @@ function RelatedCard({
       <Link
         href={`/anime/${anime.slug}`}
         prefetch={false}
-        aria-label={[anime.title, label, yearOf(anime.startDate)]
-          .filter(Boolean)
-          .join(", ")}
-        className="flex flex-1 flex-col outline-none"
+        className="flex flex-1 flex-col-reverse justify-end outline-none"
       >
+        <MediaCardBody title={anime.title} meta={factsOf(anime)} />
         <MediaCardMedia aspect="poster">
           <AnimeImage
             src={anime.posterUrl}
@@ -445,7 +511,6 @@ function RelatedCard({
           )}
           {label && <MediaCardLabel>{label}</MediaCardLabel>}
         </MediaCardMedia>
-        <MediaCardBody title={anime.title} meta={factsOf(anime)} />
       </Link>
     </MediaCard>
   );

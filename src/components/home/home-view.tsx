@@ -15,12 +15,25 @@ import {
 } from "@/lib/api/client";
 import { fetchHome } from "@/lib/api/home";
 import { MAIN_CONTENT_ID } from "@/lib/navigation";
+import { siteName, siteUrl } from "@/lib/site";
 import { FeaturedHero, HERO_HEIGHT_CLASS } from "./featured-hero";
 import { RecentEpisodes } from "./recent-episodes";
 
 const HOME_POLL_INTERVAL_MS = 60_000;
 
 const PAGE_TITLE = "AnimeHub: anime destacado y novedades";
+
+const websiteJsonLd = JSON.stringify({
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  name: siteName,
+  url: siteUrl,
+  potentialAction: {
+    "@type": "SearchAction",
+    target: `${siteUrl}/buscar?q={search_term_string}`,
+    "query-input": "required name=search_term_string",
+  },
+}).replace(/</g, "\\u003c");
 
 /** What went wrong with the last request, for the visitor. */
 export function describeHomeError(error: unknown) {
@@ -205,6 +218,10 @@ export function HomeView({
 
   return (
     <main id={MAIN_CONTENT_ID} tabIndex={-1} className="outline-none">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: websiteJsonLd }}
+      />
       <h1 className="sr-only">{PAGE_TITLE}</h1>
       {featured.length > 0 && <FeaturedHero anime={featured} />}
       <HomeSections

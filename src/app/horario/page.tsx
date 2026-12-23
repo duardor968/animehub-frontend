@@ -10,7 +10,7 @@ import { apiFetch, type ScheduleResponse } from "@/lib/api/client";
 import { MAIN_CONTENT_ID } from "@/lib/navigation";
 import { siteName, siteOpenGraph } from "@/lib/site";
 
-export const dynamic = "force-dynamic";
+const SCHEDULE_REVALIDATE_SECONDS = 60;
 
 const description =
   "Horario semanal estimado según las publicaciones recientes, en tu hora local.";
@@ -50,7 +50,9 @@ export default async function SchedulePage({
   if (dia !== undefined && !daySlugs.includes(String(dia)))
     redirect("/horario");
   const [response, cookieStore, headerStore] = await Promise.all([
-    apiFetch<ScheduleResponse>("/schedule"),
+    apiFetch<ScheduleResponse>("/schedule", {
+      next: { revalidate: SCHEDULE_REVALIDATE_SECONDS },
+    }),
     cookies(),
     headers(),
   ]);
