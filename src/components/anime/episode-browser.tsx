@@ -323,11 +323,7 @@ export function EpisodeBrowser({
     const params = new URL(window.location.href).searchParams;
     return {
       page: parseEpisodePage(params.get("page"), totalPages),
-      // One page holds everything: it keeps the work's order.
-      order:
-        totalPages > 1
-          ? parseEpisodeOrder(params.get("orden"), defaultOrder)
-          : defaultOrder,
+      order: parseEpisodeOrder(params.get("orden"), defaultOrder, totalPages),
     };
   }, [totalPages, defaultOrder]);
 

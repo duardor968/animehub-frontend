@@ -65,7 +65,9 @@ describe("newest-first pages", () => {
     expect(animePagePath("x", 1, { value: "asc", default: "desc" })).toBe(
       "/anime/x?orden=primeros",
     );
-    expect(parseEpisodeOrder("recientes", "asc")).toBe("desc");
-    expect(parseEpisodeOrder("otra", "desc")).toBe("desc");
+    expect(parseEpisodeOrder("recientes", "asc", 2)).toBe("desc");
+    expect(parseEpisodeOrder("otra", "desc", 2)).toBe("desc");
+    // One page has no control to change it.
+    expect(parseEpisodeOrder("recientes", "asc", 1)).toBe("asc");
   });
 });

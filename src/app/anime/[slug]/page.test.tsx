@@ -185,6 +185,16 @@ describe("anime episodes", () => {
     expect(await firstHtml()).toContain("Episodios: 500, 499");
   });
 
+  it("keeps a single page in the anime's order, as the browser does", async () => {
+    vi.mocked(apiFetch).mockResolvedValue({
+      data: [1, 2].map((number) => ({ id: `${number}`, number })),
+      meta: { ...episodes.meta, page: 1, totalPages: 1, totalRecords: 2 },
+    });
+    expect(await firstHtml(props(undefined, "recientes"))).toContain(
+      "Episodios: 1, 2",
+    );
+  });
+
   it("fails the document, not just part of it, when its newest episodes fail", async () => {
     airing(() => Promise.reject(new ApiResponseError(503, "unavailable")));
     await expect(firstHtml()).rejects.toThrow("unavailable");

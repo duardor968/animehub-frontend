@@ -24,11 +24,14 @@ export const defaultEpisodeOrder = (
   totalPages: number,
 ): EpisodeOrder => (isRunning(status) && totalPages > 1 ? "desc" : "asc");
 
-/** Reads ?orden=, falling back to the work's default. */
+/** Reads ?orden=, falling back to the work's default. One page holds
+ *  everything: it always keeps the default. */
 export function parseEpisodeOrder(
   value: string | null | undefined,
   fallback: EpisodeOrder,
+  totalPages: number,
 ): EpisodeOrder {
+  if (totalPages <= 1) return fallback;
   if (value === orderParam.asc) return "asc";
   if (value === orderParam.desc) return "desc";
   return fallback;

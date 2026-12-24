@@ -113,7 +113,7 @@ const loadPage = cache(
     const { totalPages } = head.meta;
     const fallback = defaultEpisodeOrder(anime.status, totalPages);
     const order = {
-      value: parseEpisodeOrder(rawOrder, fallback),
+      value: parseEpisodeOrder(rawOrder, fallback, totalPages),
       default: fallback,
     };
     if (requestedPage > 1 && requestedPage > totalPages)
