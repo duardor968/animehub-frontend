@@ -52,7 +52,6 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html
       lang="es"
       className={`dark ${display.variable} ${body.variable}`}
-      data-scroll-behavior="smooth"
       // data-device is set by DeviceProfileScript below, before hydration.
       suppressHydrationWarning
     >

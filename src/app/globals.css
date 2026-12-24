@@ -176,7 +176,6 @@
   html {
     min-width: 320px;
     background: var(--background);
-    scroll-behavior: smooth;
     /* Pages that grow past the viewport (another schedule day) don't shift
        sideways when the scrollbar appears. */
     scrollbar-gutter: stable;
@@ -438,10 +437,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
-
   *,
   *::before,
   *::after {
