@@ -58,6 +58,7 @@ import {
   parseEpisodePage,
   type EpisodeOrder,
 } from "./anime-detail";
+import { useEpisodeArrival } from "./episode-arrival";
 
 const isBusy = (status: DownloadActivityStatus | undefined) =>
   status !== undefined && activeStatuses.has(status);
@@ -298,16 +299,7 @@ export function EpisodeBrowser({
     if (openGraphUrl) openGraphUrl.content = url;
   }, [slug, page]);
 
-  // A navigation streams the page in behind its skeleton, and
-  // the browser may look for #episodios or #episodio-N before it is shown.
-  // Go there now, unless the reader already scrolled.
-  useEffect(() => {
-    const target = window.location.hash
-      ? document.getElementById(window.location.hash.slice(1))
-      : null;
-    if (target && window.scrollY === 0)
-      target.scrollIntoView({ behavior: "instant" });
-  }, []);
+  useEpisodeArrival();
 
   useEffect(() => {
     const intent = focusAfterLoad.current;

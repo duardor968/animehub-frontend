@@ -218,8 +218,10 @@ describe("anime episodes", () => {
   it("shows the skeleton only when arriving from another page", async () => {
     const skeleton = async (headers: Headers) => {
       incoming.headers = headers;
-      const page = await AnimePage(props());
-      return (page.props as { fallback?: ReactElement }).fallback?.type;
+      const { children } = (await AnimePage(props())).props as {
+        children: ReactElement<{ fallback?: ReactElement }>;
+      };
+      return children.props.fallback?.type;
     };
     expect(await skeleton(navigation("/"))).toBe(AnimeSkeleton);
     expect(

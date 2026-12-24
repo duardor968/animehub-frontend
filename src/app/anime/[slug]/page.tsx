@@ -36,6 +36,7 @@ import {
   parseEpisodePage,
   summarize,
 } from "@/components/anime/anime-detail";
+import { EpisodeArrival } from "@/components/anime/episode-arrival";
 import { EpisodesBoundary } from "@/components/anime/episodes-boundary";
 import { ExpandableSynopsis } from "@/components/anime/expandable-synopsis";
 import { RelatedScroller } from "@/components/anime/related-scroller";
@@ -168,12 +169,17 @@ export async function generateMetadata({
 
 export default async function AnimePage(props: PageProps) {
   const { slug } = await props.params;
-  if (!(await isArrivingAt(`/anime/${slug}`)))
-    return AnimeContent({ ...props, streaming: false });
+  const arriving = await isArrivingAt(`/anime/${slug}`);
   return (
-    <Suspense fallback={<AnimeSkeleton />}>
-      <AnimeContent {...props} streaming />
-    </Suspense>
+    <EpisodeArrival>
+      {arriving ? (
+        <Suspense fallback={<AnimeSkeleton />}>
+          <AnimeContent {...props} streaming />
+        </Suspense>
+      ) : (
+        await AnimeContent({ ...props, streaming: false })
+      )}
+    </EpisodeArrival>
   );
 }
 

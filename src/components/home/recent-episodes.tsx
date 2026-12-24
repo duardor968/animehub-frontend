@@ -3,6 +3,7 @@ import type { components } from "@/lib/api/generated";
 import { formatEpisodeNumber, formatRelativeTime } from "@/lib/format";
 import { AnimeImage } from "../anime-image";
 import { episodeAnchor, isRunning } from "../anime/anime-detail";
+import { followEpisodeLink } from "../anime/episode-arrival";
 import { EpisodeDownloadButton } from "../downloads/episode-download-button";
 import {
   MediaCard,
@@ -43,6 +44,7 @@ export function RecentEpisodes({ episodes }: { episodes: RecentEpisode[] }) {
     <div className={POSTER_GRID_CLASS}>
       {groupRecentEpisodes(episodes).map(({ latest, numbers }) => {
         const { anime, episode } = latest;
+        const href = recentEpisodeHref(latest);
         const first = Math.min(...numbers);
         const last = Math.max(...numbers);
         const number =
@@ -65,7 +67,8 @@ export function RecentEpisodes({ episodes }: { episodes: RecentEpisode[] }) {
         return (
           <MediaCard key={episode.id}>
             <Link
-              href={recentEpisodeHref(latest)}
+              href={href}
+              onNavigate={() => followEpisodeLink(href)}
               prefetch={false}
               className="flex flex-1 flex-col-reverse justify-end outline-none"
             >
